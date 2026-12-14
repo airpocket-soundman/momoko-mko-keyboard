@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generator for the momoko MKO 3-key keyboard KiCad project (rev 2).
+"""Generator for the momoko MKO 3-key keyboard KiCad project (rev 3).
 
 The .kicad_pcb / .kicad_sch files are emitted as S-expression text
 with all geometry computed here.  After regenerating, refill zones
@@ -9,40 +9,56 @@ and run DRC with KiCad (10.0.9 verified 2026-12-14, 0 violations):
 KiCad CLI on this VM:
   ~/workspace/tools/kicad/squashfs-root/usr/bin/kicad-cli
 
-Rev 2 design (user feedback: hide the XIAO under the O key so the
-silhouette is a pure 3-key staircase fragment):
+Rev 3 design (user direction: simplify assembly):
 - Outline: union of the three 19.05 x 19.05 mm key cells expanded
-  by OUTLINE_MARGIN.  No controller tab.
+  by OUTLINE_MARGIN.  Pure staircase, no controller tab.
 - Key switch centres preserve the standard keyboard stagger exactly.
   Keyboard coordinates (x right, y up), M at origin:
       M (0, 0), K (+9.525, +19.05), O (+23.813, +38.10)
   KiCad PCB coordinates have y pointing down, so the sign flips.
-- Controller: Seeed XIAO RP2040 on the BACK side, hidden under the
-  O key, length vertical, USB-C mouth flush with the top edge of
-  the O cell.  It is raised ~2.5 mm off the back on 1x7 pin-header
-  strips (2.54 mm pitch, rows 15.24 mm apart) soldered through
-  both the XIAO castellated holes and plated holes in this board.
-  The raised mount clears the O switch pin joints underneath it.
-  Because the module is flipped to the back with USB still up, its
-  D0..D6 column lands on the RIGHT (viewed from the top) and the
-  5V/GND/3V3/D10..D7 column on the LEFT; D0/5V are nearest the USB.
-  ASSUMPTION (flagged in README): the pad row is centred along the
-  21 mm board length, i.e. first pad centre 2.88 mm from the USB
-  end.  Row spacing / pitch / order are documented; the end offset
-  is not, so verify against a real module before fabrication.
-- Switches: M and K keep Kailh MX hot-swap sockets on the back
-  (daprice/keyswitches.pretty Kailh_socket_MX geometry).  O is a
-  through-hole soldered switch (5-pin PCB-mount): its socket would
-  occupy exactly the back-centre area where the XIAO sits, and a
-  soldered switch plus the raised XIAO is the cleanest resolution.
-- Each switch: pad 1 -> GPIO net, pad 2 -> GND.  Internal
-  pull-ups in firmware, no diodes.
+- All three switches are through-hole soldered (no hot-swap
+  sockets).  Each switch: pin 1 -> GPIO net, pin 2 -> GND,
+  internal pull-ups, no diodes.
   M -> D0 (GPIO26), K -> D1 (GPIO27), O -> D2 (GPIO28).
-- Signal traces 0.4 mm on B.Cu/F.Cu as routed below (one KEY_K
-  run is 0.25 mm, see ROUTES_KB), GND pours on both layers
-  (zones emitted unfilled; the checked-in board has them filled
-  by KiCad).  Courtyards are trimmed to the intended stacked
-  overlap (O switch +-6.5 mm, XIAO header-row strips).
+- Controller: Seeed XIAO RP2040 on the BACK under the O key,
+  length vertical, USB-C mouth flush with the top edge of the
+  O cell.  Dual-purpose mounting: each pin has BOTH a B.Cu SMD
+  carrier pad (3.2 x 1.27 mm, centred on the module edge line
+  so it extends 1.6 mm under the module and 1.6 mm outside it
+  for the castellated solder fillet) AND a phi0.9 plated
+  through-hole with phi1.7 pads at the same centre, so the
+  module can be castellated-soldered flat (~3.5 mm back
+  protrusion) or mounted on 1x7 pin headers (~7 mm) instead.
+  Pad pitch 2.54 mm, row spacing 15.24 mm, first pad centre
+  2.91 mm from the USB end (cross-checked against the Fab
+  Academy XIAO RP2040 library footprint: outline
+  -10.531..+10.551 mm, pad column -7.62..+7.62 mm; the rev 2
+  centred assumption was 2.88 mm, diff 0.03 mm).
+  Because the module is flipped to the back with USB still up,
+  its D0..D6 column lands on the RIGHT (viewed from the top) and
+  the 5V/GND/3V3/D10..D7 column on the LEFT; D0/5V nearest USB.
+- O switch pins protrude where the XIAO body sits: solder the O
+  switch first, trim pins flush, then castellated-solder the
+  XIAO over them (module back has no components).  Pin holes
+  (kb (26.353, 43.18) and (20.003, 40.64)) sit well inside the
+  carrier pad rows (inner edges kb x=16.513 / 31.113), so trimmed
+  pin ends cannot reach the castellated pads.  Kapton tape over
+  the trimmed joints is an optional extra insulator.
+- M2 mounting holes (phi2.2 NPTH, no copper) near the
+  midpoints between keys (below-centre positions would clash
+  with switch body/keycap skirt): M-K midpoint exactly
+  (4.7625, 9.525); K-O midpoint (16.669, 28.575) is under the
+  XIAO body (kb x 14.913..32.713, y 28.125..49.125), so that
+  hole sits at (17.65, 26.72), 2.10 mm from the midpoint --
+  the closest spot that keeps the hole edge >= 0.3 mm south
+  of the XIAO body, >= 0.2 mm clear of the K switch body
+  corner, and clear of carrier pads, traces and board edge
+  (KEY_K rerouted east around it).
+- Signal traces 0.4 mm (one KEY_K run 0.25 mm, see ROUTES_KB),
+  GND pours both layers (zones emitted unfilled; checked-in
+  board has them filled by KiCad).  Courtyards trimmed to the
+  intended stacked overlap (switches +-6.5 mm, XIAO carrier-pad
+  row strips).
 """
 
 import json
@@ -140,7 +156,11 @@ XIAO_CENTRE = pcb(*XIAO_CENTRE_KB)
 PAD_PITCH = 2.54
 ROW_SPACING = 15.24
 # Assumption: pad row centred along the 21 mm length.
-FIRST_PAD_FROM_USB = (XIAO_LEN - 6 * PAD_PITCH) / 2.0     # 2.88
+FIRST_PAD_FROM_USB = 2.91  # Fab Academy library cross-check (see docstring)
+# Castellated carrier pads: centred on the module edge line
+# (x = O centre +- XIAO_WID/2), extending in/out for the fillet.
+CARRIER_PAD_SIZE = (3.2, 1.27)  # length (x) x width (y)
+CARRIER_PAD_DX = XIAO_WID / 2.0  # 8.9 from O centre
 
 # Viewed from the top of the main board (module flipped to back,
 # USB up): D column on the right, power column on the left.
@@ -176,11 +196,7 @@ def xiao_pad_pos(pin):
 NETS = {0: "", 1: "GND", 2: "KEY_M", 3: "KEY_K", 4: "KEY_O"}
 NET_ID = {v: k for k, v in NETS.items() if v}
 
-# Hot-swap socket geometry (KiCad local coords, y down) for M/K.
-SOCKET_PAD1 = (6.29, -5.08)    # signal
-SOCKET_PAD2 = (-7.56, -2.54)   # GND
-SOCKET_PAD_SIZE = (2.55, 2.5)
-# Through-hole switch geometry (KiCad local coords, y down) for O.
+# Through-hole switch geometry (KiCad local coords, y down), all keys.
 # MX pins: pin 1 at (+2.54, -5.08), pin 2 at (-3.81, -2.54).
 TH_PIN1 = (2.54, -5.08)
 TH_PIN2 = (-3.81, -2.54)
@@ -190,45 +206,53 @@ NPTH = [  # (x, y, drill), KiCad local coords
     (-5.08, 0.0, 1.7018),
     (5.08, 0.0, 1.7018),
 ]
-SOCKET_NPTH = NPTH + [(2.54, -5.08, 3.0), (-3.81, -2.54, 3.0)]
 
 
 def switch_signal_kb(key):
-    """Keyboard coords of the switch signal terminal (pad1 / pin1)."""
+    """Keyboard coords of the switch pin 1 (signal)."""
     cx, cy = KEYS_KB[key]
-    if key == "O":
-        return (cx + TH_PIN1[0], cy - TH_PIN1[1])
-    return (cx + SOCKET_PAD1[0], cy - SOCKET_PAD1[1])
+    return (cx + TH_PIN1[0], cy - TH_PIN1[1])
+
+
+def carrier_pad_kb(pin):
+    """Keyboard coords of the B.Cu castellated carrier pad centre."""
+    x_kb = _ox + (CARRIER_PAD_DX if pin in RIGHT_PINS else -CARRIER_PAD_DX)
+    return (x_kb, xiao_pad_kb(pin)[1])
 
 
 # Signal routes, keyboard coords.  Each entry: list of
 # (layer, [points]) plus via points where the layer changes.
 # Hand-routed; clearances are checked by verify.py.
 ROUTES_KB = {
-    # M socket pad1 -> via -> F.Cu up the staircase -> across the
-    # top -> down into D0.  The y=9.5 horizontal keeps 0.5 mm+
-    # copper-to-edge clearance from the staircase step edge at
-    # y=8.025, and the y=21.9 jog keeps hole clearance from the
-    # K socket's phi3.0 hole at (12.065, 24.13).
-    "M": ([("B.Cu", [(6.29, 5.08), (6.29, 9.5)]),
-           ("F.Cu", [(6.29, 9.5), (12.2, 9.5), (12.2, 21.9),
-                     (14.8, 21.9), (14.8, 47.8), (31.433, 47.8),
-                     (31.433, 46.245)])],
-          [(6.29, 9.5)]),
-    # K socket pad1 -> B.Cu up beside the XIAO left row -> via ->
-    # F.Cu up and across to D1.  The vertical F.Cu run threads
-    # between the XIAO left-row pads (x=16.193) and the O switch
-    # peg hole (18.733, 38.1, phi1.7018); at 0.4 mm wide it cannot
-    # satisfy both 0.2 mm copper and 0.25 mm hole clearance, so
-    # that one run is 0.25 mm wide.
-    "K": ([("B.Cu", [(15.815, 24.13), (17.45, 24.13), (17.45, 35.0)]),
-           ("F.Cu", [(17.45, 35.0), (17.45, 44.8)], 0.25),
-           ("F.Cu", [(17.45, 44.8), (29.5, 44.8),
-                     (29.5, 43.705), (31.433, 43.705)])],
-          [(17.45, 35.0)]),
-    # O pin1 -> short B.Cu hop under the raised XIAO to D2.
-    "O": ([("B.Cu", [(26.353, 43.18), (29.0, 43.18), (29.0, 41.165),
-                     (31.433, 41.165)])],
+    # M pin1 -> F.Cu up the staircase -> via at (14.8, 29.5) ->
+    # B.Cu east then north in the corridor between the XIAO left
+    # carrier row and the O switch peg hole -> across the top
+    # into the D0 carrier pad.  (The old F.Cu run at x=14.8 all
+    # the way up would cross the dual-purpose through-hole pads
+    # of the XIAO left column.)  The y=12.2 horizontal clears
+    # the M-K mounting hole at (4.7625, 9.525); the y=21.9 jog
+    # clears the K centre/peg holes.
+    "M": ([("F.Cu", [(2.54, 5.08), (2.54, 12.2), (12.2, 12.2),
+                     (12.2, 21.9), (14.8, 21.9), (14.8, 29.5)]),
+           ("B.Cu", [(14.8, 29.5), (17.42, 29.5), (17.42, 46.215),
+                     (32.2, 46.215)])],
+          [(14.8, 29.5)]),
+    # K pin1 -> B.Cu east of the K-O mounting hole (17.65, 26.72)
+    # and north under the XIAO body -> via -> F.Cu west into the
+    # corridor beside the XIAO left carrier row, up and across
+    # -> via -> B.Cu into the D1 carrier pad.
+    # The vertical F.Cu run threads between the XIAO left carrier
+    # pads and the O switch peg hole (18.733, 38.1, phi1.7018);
+    # at 0.4 mm wide it cannot satisfy hole clearance, so that
+    # run (and its entry jog) is 0.25 mm wide.
+    "K": ([("B.Cu", [(12.065, 24.13), (19.35, 24.13), (19.35, 35.0)]),
+           ("F.Cu", [(19.35, 35.0), (17.45, 35.0), (17.45, 44.8)], 0.25),
+           ("F.Cu", [(17.45, 44.8), (29.5, 44.8), (29.5, 43.675)]),
+           ("B.Cu", [(29.5, 43.675), (32.2, 43.675)])],
+          [(19.35, 35.0), (29.5, 43.675)]),
+    # O pin1 -> short B.Cu hop under the XIAO body to D2 carrier pad.
+    "O": ([("B.Cu", [(26.353, 43.18), (28.5, 43.18), (28.5, 41.135),
+                     (32.2, 41.135)])],
           []),
 }
 for _key, _pin in KEY_TO_PIN.items():
@@ -236,17 +260,24 @@ for _key, _pin in KEY_TO_PIN.items():
     _start = _layers[0][1][0]
     _end = _layers[-1][1][-1]
     _sx, _sy = switch_signal_kb(_key)
-    _ex, _ey = xiao_pad_kb(_pin)
+    _ex, _ey = carrier_pad_kb(_pin)
     assert abs(_start[0] - _sx) < 1e-6 and abs(_start[1] - _sy) < 1e-6, _key
-    assert abs(_end[0] - _ex) < 1e-6 and abs(_end[1] - _ey) < 1e-6, _key
+    # Route ends inside the carrier pad (x within pad span, y centred).
+    assert abs(_end[1] - _ey) < 1e-6, _key
+    assert abs(_end[0] - _ex) <= CARRIER_PAD_SIZE[0] / 2.0, _key
 
 TRACE_W = 0.4
 VIA_SIZE, VIA_DRILL = 0.6, 0.3
 
-# GND stitching vias beside the M/K socket GND pads.
-# (O pin 2 and the XIAO GND header pin are through-hole and tie
-# straight into the pours.)
-GND_VIAS_KB = [(-9.6, 2.54), (0.2, 21.59)]
+# No GND stitching vias needed: switch pin 2 through-holes tie
+# the F.Cu/B.Cu pours together; XIAO GND carrier pad ties B.Cu.
+GND_VIAS_KB = []
+
+# M2 mounting holes, keyboard coords, near key midpoints.
+# M-K: exact midpoint.  K-O: 2.10 mm from the midpoint
+# (midpoint itself is under the XIAO body; see docstring).
+MOUNT_HOLES_KB = {"MK": (4.7625, 9.525), "KO": (17.65, 26.72)}
+MOUNT_HOLE_DRILL = 2.2
 
 
 def uid():
@@ -261,11 +292,9 @@ def fmt(v):
 def switch_footprint(key, ref):
     cx, cy = KEYS[key]
     net = NET_ID[f"KEY_{key}"]
-    through_hole = (key == "O")
-    fp_name = "MX_throughhole" if through_hole else "Kailh_socket_MX"
-    descr = ("MX switch, through-hole soldered (no socket: XIAO sits "
-             "on the back under this key)" if through_hole else
-             "Kailh MX hot-swap socket, switch on top, socket on back")
+    through_hole = True
+    fp_name = "MX_throughhole"
+    descr = "MX switch, through-hole soldered (rev 3: no sockets)"
     lines = []
     lines.append(f'  (footprint "momoko:{fp_name}" (layer "F.Cu") '
                  f'(uuid "{uid()}") (at {fmt(cx)} {fmt(cy)})')
@@ -277,14 +306,13 @@ def switch_footprint(key, ref):
     lines.append(f'    (property "Value" "MX_{key}" (at 0 8.5 0) '
                  f'(layer "F.Fab") (uuid "{uid()}") '
                  f'(effects (font (size 1 1) (thickness 0.15))))')
-    if not through_hole:
-        lines.append(f'    (attr smd)')
-    # O's silk/courtyard are trimmed to +-6.5 mm: the XIAO header
-    # rows pass either side of this switch by design (module
-    # stacked under the key), and a full-size courtyard/silk box
-    # would claim keep-out over the header pads.
-    silk_half = 6.5 if through_hole else 7.0
-    crtyd_half = 6.5 if through_hole else 7.5
+    # Silk/courtyard trimmed to +-6.5 mm for all keys (identical
+    # footprints, matching the library copy): for O the XIAO
+    # carrier pad rows pass either side by design, and the M2
+    # mounting holes near key midpoints stay outside the
+    # courtyard/silk box.
+    silk_half = 6.5
+    crtyd_half = 6.5
     lines.append(f'    (fp_rect (start {fmt(-silk_half)} {fmt(-silk_half)}) '
                  f'(end {fmt(silk_half)} {fmt(silk_half)}) '
                  f'(stroke (width 0.12) (type default)) (fill none) '
@@ -293,33 +321,17 @@ def switch_footprint(key, ref):
                  f'(end {fmt(crtyd_half)} {fmt(crtyd_half)}) '
                  f'(stroke (width 0.05) (type default)) (fill none) '
                  f'(layer "F.CrtYd") (uuid "{uid()}"))')
-    # Key letter beside the switch where it clears silk, pads and
-    # the "momoko" title: left of M/K, below O.
-    letter_at = (0.0, 9.3) if key == "O" else (-9.0, 0.0)
-    lines.append(f'    (fp_text user "{key}" '
-                 f'(at {fmt(letter_at[0])} {fmt(letter_at[1])} 0) '
-                 f'(layer "F.SilkS") (uuid "{uid()}") '
-                 f'(effects (font (size 2.5 2.5) (thickness 0.4))))')
-    if through_hole:
-        for num, (px, py), nid in (("1", TH_PIN1, net),
-                                   ("2", TH_PIN2, NET_ID["GND"])):
-            lines.append(
-                f'    (pad "{num}" thru_hole circle '
-                f'(at {fmt(px)} {fmt(py)}) '
-                f'(size {TH_PAD_DIA} {TH_PAD_DIA}) (drill {TH_DRILL}) '
-                f'(layers "*.Cu" "*.Mask") '
-                f'(net {nid} "{NETS[nid]}") (uuid "{uid()}"))')
-        holes = NPTH
-    else:
-        for num, (px, py), nid in (("1", SOCKET_PAD1, net),
-                                   ("2", SOCKET_PAD2, NET_ID["GND"])):
-            lines.append(
-                f'    (pad "{num}" smd roundrect (at {fmt(px)} {fmt(py)}) '
-                f'(size {SOCKET_PAD_SIZE[0]} {SOCKET_PAD_SIZE[1]}) '
-                f'(layers "B.Cu" "B.Paste" "B.Mask") '
-                f'(roundrect_rratio 0.25) (net {nid} "{NETS[nid]}") '
-                f'(uuid "{uid()}"))')
-        holes = SOCKET_NPTH
+    # Key letter is board-level gr_text (see build_pcb) so all
+    # three switch footprints stay identical to the library copy.
+    for num, (px, py), nid in (("1", TH_PIN1, net),
+                               ("2", TH_PIN2, NET_ID["GND"])):
+        lines.append(
+            f'    (pad "{num}" thru_hole circle '
+            f'(at {fmt(px)} {fmt(py)}) '
+            f'(size {TH_PAD_DIA} {TH_PAD_DIA}) (drill {TH_DRILL}) '
+            f'(layers "*.Cu" "*.Mask") '
+            f'(net {nid} "{NETS[nid]}") (uuid "{uid()}"))')
+    holes = NPTH
     for px, py, drill in holes:
         lines.append(
             f'    (pad "" np_thru_hole circle (at {fmt(px)} {fmt(py)}) '
@@ -332,11 +344,14 @@ def switch_footprint(key, ref):
 def xiao_footprint():
     cx, cy = XIAO_CENTRE
     lines = []
-    lines.append(f'  (footprint "momoko:XIAO_RP2040_back" (layer "B.Cu") '
+    lines.append(f'  (footprint "momoko:XIAO_RP2040_dual_back" (layer "B.Cu") '
                  f'(uuid "{uid()}") (at {fmt(cx)} {fmt(cy)})')
-    lines.append(f'    (descr "Seeed XIAO RP2040 on back under O key, '
-                 f'raised on pin headers, USB-C flush with top edge; '
-                 f'pad row centred along length (assumption)")')
+    lines.append(f'    (descr "Seeed XIAO RP2040 dual-purpose mounting '
+                 f'on back under O key, USB-C flush with top edge: '
+                 f'castellated SMD carrier pads plus phi0.9 TH holes '
+                 f'(phi1.7 pads) at the same centres for pin headers; '
+                 f'first pad 2.91mm from USB end (Fab Academy cross-check)")')
+    lines.append(f'    (attr smd)')
     lines.append(f'    (tags "xiao rp2040 controller")')
     lines.append(f'    (property "Reference" "U1" (at 0 12.5 0) '
                  f'(layer "B.SilkS") (uuid "{uid()}") '
@@ -347,50 +362,83 @@ def xiao_footprint():
                  f'(effects (font (size 1 1) (thickness 0.15)) '
                  f'(justify mirror)))')
     hw, hh = XIAO_WID / 2.0, XIAO_LEN / 2.0
-    # Silk box slightly inside the body outline so it is not
-    # clipped by the board top edge (USB end is flush with it).
-    lines.append(f'    (fp_rect (start {fmt(-hw + 0.2)} {fmt(-hh + 0.2)}) '
-                 f'(end {fmt(hw - 0.2)} {fmt(hh - 0.2)}) '
+    # Silk box inside the carrier pad inner edges (+-7.3) so it
+    # does not cross the pads, and inside the body outline so it
+    # is not clipped by the board top edge (USB end flush with it).
+    lines.append(f'    (fp_rect (start -7 {fmt(-hh + 0.2)}) '
+                 f'(end 7 {fmt(hh - 0.2)}) '
                  f'(stroke (width 0.12) (type default)) (fill none) '
                  f'(layer "B.SilkS") (uuid "{uid()}"))')
-    # Courtyard = two strips over the header rows only.  The O
-    # switch sits on top of this footprint by design (module
+    # Courtyard = two strips over the carrier pad rows only.  The
+    # O switch sits on top of this footprint by design (module
     # stacked under the key), so a full-body courtyard would
     # falsely claim keep-out over the switch pads/holes; the
-    # strips cover exactly the header pins that must stay clear.
-    for x1, x2 in ((-8.513, -6.713), (6.687, 8.487)):
-        lines.append(f'    (fp_rect (start {fmt(x1)} -8.525) '
-                     f'(end {fmt(x2)} 8.525) '
+    # strips cover exactly the carrier pads that must stay clear.
+    for x1, x2 in ((-10.7, -7.1), (7.1, 10.7)):
+        lines.append(f'    (fp_rect (start {fmt(x1)} -8.6) '
+                     f'(end {fmt(x2)} 8.6) '
                      f'(stroke (width 0.05) (type default)) (fill none) '
                      f'(layer "B.CrtYd") (uuid "{uid()}"))')
     lines.append(f'    (fp_text user "USB" (at 0 {fmt(-hh + 2.2)} 0) '
                  f'(layer "B.SilkS") (uuid "{uid()}") '
                  f'(effects (font (size 1.2 1.2) (thickness 0.2)) '
                  f'(justify mirror)))')
-    # Header holes: plated through-holes, 1.7 mm pad / 0.9 mm drill.
+    # Castellated carrier pads: B.Cu SMD, centred on the module
+    # edge line, extending in/out for the solder fillet.
     pin_net = {"D0": "KEY_M", "D1": "KEY_K", "D2": "KEY_O", "GND": "GND"}
     for pin in RIGHT_PINS + LEFT_PINS:
-        px, py = xiao_pad_pos(pin)
+        px, py = pcb(*carrier_pad_kb(pin))
         lx, ly = px - cx, py - cy
         net_part = ""
         if pin in pin_net:
             nid = NET_ID[pin_net[pin]]
             net_part = f' (net {nid} "{pin_net[pin]}")'
         lines.append(
+            f'    (pad "{pin}" smd roundrect '
+            f'(at {fmt(lx)} {fmt(ly)}) '
+            f'(size {CARRIER_PAD_SIZE[0]} {CARRIER_PAD_SIZE[1]}) '
+            f'(layers "B.Cu" "B.Paste" "B.Mask") '
+            f'(roundrect_rratio 0.25){net_part} (uuid "{uid()}"))')
+        # Dual-purpose pin-header hole at the same centre:
+        # phi0.9 plated TH, phi1.7 pads both sides.  Same pad
+        # number as the SMD carrier pad (one electrical pin).
+        lines.append(
             f'    (pad "{pin}" thru_hole circle '
-            f'(at {fmt(lx)} {fmt(ly)}) (size 1.7 1.7) (drill 0.9) '
+            f'(at {fmt(lx)} {fmt(ly)}) '
+            f'(size 1.7 1.7) (drill 0.9) '
             f'(layers "*.Cu" "*.Mask"){net_part} (uuid "{uid()}"))')
         # Pin name on back silkscreen, just inside the row.
         # D3/3V3/D10 labels are omitted: they would land on the
         # O switch peg holes / pin pads underneath the module.
         if pin in ("D3", "3V3", "D10"):
             continue
-        inward = -2.2 if pin in RIGHT_PINS else 2.2
+        inward = -3.4 if pin in RIGHT_PINS else 3.4
         lines.append(
             f'    (fp_text user "{pin}" (at {fmt(lx + inward)} {fmt(ly)} 0) '
             f'(layer "B.SilkS") (uuid "{uid()}") '
             f'(effects (font (size 0.8 0.8) (thickness 0.12)) '
             f'(justify mirror)))')
+    lines.append('  )')
+    return "\n".join(lines)
+
+
+def mount_hole_footprint(key):
+    cx, cy = pcb(*MOUNT_HOLES_KB[key])
+    lines = []
+    lines.append(f'  (footprint "momoko:MountingHole_M2" (layer "F.Cu") '
+                 f'(uuid "{uid()}") (at {fmt(cx)} {fmt(cy)})')
+    lines.append(f'    (descr "M2 mounting hole, NPTH, no copper")')
+    lines.append(f'    (property "Reference" "MH_{key}" (at -3.2 0 0) '
+                 f'(layer "B.SilkS") (uuid "{uid()}") '
+                 f'(effects (font (size 0.8 0.8) (thickness 0.12)) '
+                 f'(justify mirror)))')
+    lines.append(f'    (property "Value" "M2" (at 0 -2.2 0) '
+                 f'(layer "F.Fab") (uuid "{uid()}") '
+                 f'(effects (font (size 0.8 0.8) (thickness 0.12))))')
+    lines.append(f'    (pad "" np_thru_hole circle (at 0 0) '
+                 f'(size {MOUNT_HOLE_DRILL} {MOUNT_HOLE_DRILL}) '
+                 f'(drill {MOUNT_HOLE_DRILL}) '
+                 f'(layers "*.Cu" "*.Mask") (uuid "{uid()}"))')
     lines.append('  )')
     return "\n".join(lines)
 
@@ -415,7 +463,7 @@ def build_pcb():
     out.append('  (generator_version "2.0")')
     out.append('  (general (thickness 1.6) (legacy_teardrops no))')
     out.append('  (paper "A4")')
-    out.append('  (title_block (title "momoko MKO keyboard") (rev "2"))')
+    out.append('  (title_block (title "momoko MKO keyboard") (rev "3"))')
     out.append('  (layers')
     for num, name, kind in LAYERS:
         out.append(f'    ({num} "{name}" {kind})')
@@ -434,6 +482,8 @@ def build_pcb():
     out.append(xiao_footprint())
     for i, key in enumerate("MKO", start=1):
         out.append(switch_footprint(key, f"SW{i}"))
+    for key in MOUNT_HOLES_KB:
+        out.append(mount_hole_footprint(key))
     # Signal traces + layer-change vias.
     for key in "MKO":
         nid = NET_ID[f"KEY_{key}"]
@@ -468,16 +518,25 @@ def build_pcb():
         out.append('    (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))')
         out.append(f'    (polygon (pts {pts_str}))')
         out.append('  )')
-    # Silkscreen title below the M keycap (top) and on the back.
-    tx, ty = pcb(0.0, -9.9)
+    # Key letters just below each switch centre hole: all three
+    # at the same relative position (cx, cy+3.8 in KiCad coords,
+    # i.e. 3.8 mm south of centre) and the same 2.5 mm size.
+    # Centre hole r=1.994, so the glyph top (~cy+2.55) clears
+    # the hole/mask edge; pins are north, peg holes at (+-5.08,0),
+    # and no F.Cu trace passes south of any centre within the
+    # glyph box (M route x=12.2 kb vertical clears K's letter).
+    for key in "MKO":
+        cx, cy = KEYS[key]
+        lx, ly, size, thick = cx, cy + 3.8, 2.5, 0.4
+        out.append(f'  (gr_text "{key}" (at {fmt(lx)} {fmt(ly)} 0) '
+                   f'(layer "F.SilkS") (uuid "{uid()}") '
+                   f'(effects (font (size {size} {size}) '
+                   f'(thickness {thick}))))')
+    # Silkscreen title below the M keycap (top).
+    tx, ty = pcb(0.0, -10.0)
     out.append(f'  (gr_text "momoko" (at {fmt(tx)} {fmt(ty)} 0) '
                f'(layer "F.SilkS") (uuid "{uid()}") '
-               f'(effects (font (size 1.8 1.8) (thickness 0.3))))')
-    tx, ty = pcb(14.0, _ky - 9.9)
-    out.append(f'  (gr_text "momoko" (at {fmt(tx)} {fmt(ty)} 0) '
-               f'(layer "B.SilkS") (uuid "{uid()}") '
-               f'(effects (font (size 1.8 1.8) (thickness 0.3)) '
-               f'(justify mirror)))')
+               f'(effects (font (size 1.6 1.6) (thickness 0.3))))')
     out.append(')')
     return "\n".join(out) + "\n"
 
@@ -568,7 +627,7 @@ def build_sch():
     out.append('  (generator_version "2.0")')
     out.append(f'  (uuid "{SHEET_UUID}")')
     out.append('  (paper "A4")')
-    out.append('  (title_block (title "momoko MKO keyboard") (rev "2"))')
+    out.append('  (title_block (title "momoko MKO keyboard") (rev "3"))')
     out.append('  (lib_symbols')
     out.append(xiao_def)
     out.append(sw_def)
@@ -576,7 +635,7 @@ def build_sch():
 
     ux, uy = 80.0, 60.0
     out.append(sch_instance("momoko:XIAO_RP2040", "U1", "XIAO_RP2040",
-                            "momoko:XIAO_RP2040_back", ux, uy,
+                            "momoko:XIAO_RP2040_dual_back", ux, uy,
                             xiao_left + xiao_right))
     pin_label = {"D0": "KEY_M", "D1": "KEY_K", "D2": "KEY_O", "GND": "GND"}
     for side, pins, dx, direction in (
@@ -593,8 +652,7 @@ def build_sch():
 
     for i, key in enumerate("MKO"):
         sx, sy = 140.0, 40.0 + i * 30.0
-        fp = ("momoko:MX_throughhole" if key == "O"
-              else "momoko:Kailh_socket_MX")
+        fp = "momoko:MX_throughhole"
         out.append(sch_instance("momoko:MX_SWITCH", f"SW{i+1}", f"MX_{key}",
                                 fp, sx, sy, ["1", "2"]))
         out.append(sch_wire_label(sx - 7.62 / 2 - 2.54, sy,
@@ -652,7 +710,7 @@ def build_pro():
 # ---------------------------------------------------------------- preview
 def build_preview(path):
     """Two-panel preview: top view (pure staircase + keycaps) and
-    back view (as seen from behind: XIAO under O, sockets under M/K)."""
+    back view (as seen from behind: XIAO dual-mount under O)."""
     from PIL import Image, ImageDraw, ImageFont
 
     scale = 11  # px per mm
@@ -685,6 +743,11 @@ def build_preview(path):
     T = make_T(0, mirror=False)
     d.polygon([T(p) for p in OUTLINE_KB], fill=(30, 110, 70),
               outline=(240, 240, 240), width=3)
+    for hx, hy in MOUNT_HOLES_KB.values():
+        tx, ty = T((hx, hy))
+        r = MOUNT_HOLE_DRILL / 2 * scale
+        d.ellipse([tx - r, ty - r, tx + r, ty + r],
+                  fill=(24, 60, 44), outline=(240, 240, 240), width=2)
     for key in "MKO":
         cx, cy = KEYS_KB[key]
         half = 18.1 / 2
@@ -713,15 +776,18 @@ def build_preview(path):
             vx, vy = T(v)
             d.ellipse([vx - 4, vy - 4, vx + 4, vy + 4],
                       fill=(230, 170, 60), outline=(120, 90, 30))
-    # Hot-swap sockets under M/K
-    for key in "MK":
+    for hx, hy in MOUNT_HOLES_KB.values():
+        tx, ty = T((hx, hy))
+        r = MOUNT_HOLE_DRILL / 2 * scale
+        d.ellipse([tx - r, ty - r, tx + r, ty + r],
+                  fill=(24, 60, 44), outline=(240, 240, 240), width=2)
+    # Through-hole switch pins under M/K/O (back view)
+    for key in "MKO":
         cx, cy = KEYS_KB[key]
-        d.rounded_rectangle(
-            [T((cx + 7.5, cy + 7.5)), T((cx - 7.5, cy - 7.5))],
-            radius=8, fill=(50, 50, 56), outline=(180, 180, 180), width=2)
-        tx, ty = T((cx, cy))
-        d.text((tx, ty), key + " socket", fill=(230, 230, 230),
-               font=font_small, anchor="mm")
+        for px, py in (TH_PIN1, TH_PIN2):
+            tx, ty = T((cx + px, cy - py))
+            d.ellipse([tx - 7, ty - 7, tx + 7, ty + 7],
+                      fill=(220, 180, 80), outline=(120, 90, 30))
     # XIAO under O
     cx, cy = XIAO_CENTRE_KB
     d.rounded_rectangle(
@@ -733,9 +799,12 @@ def build_preview(path):
                  T((cx - 4.5, BOARD_TOP_KB - 3.5))],
                 fill=(170, 170, 180), outline=(90, 90, 90))
     for pin in RIGHT_PINS + LEFT_PINS:
-        px, py = T(xiao_pad_kb(pin))
+        px, py = T(carrier_pad_kb(pin))
         d.ellipse([px - 6, py - 6, px + 6, py + 6],
                   fill=(220, 180, 80), outline=(120, 90, 30))
+        # Dual-purpose pin-header through-hole at the same centre.
+        d.ellipse([px - 2.5, py - 2.5, px + 2.5, py + 2.5],
+                  fill=(24, 60, 44), outline=(120, 90, 30))
         inward = -16 if pin in RIGHT_PINS else 16
         # In back view the D column appears on the left.
         d.text((px - inward, py), pin, fill=(255, 255, 255),
@@ -745,7 +814,7 @@ def build_preview(path):
     tx, ty = T((_kx, _ky - 9.9))
     d.text((tx, ty), "momoko", fill=(255, 255, 255), font=font, anchor="mm")
     d.text((panel_w + 10 + pad, panel_h - label_h + 6),
-           "BACK: XIAO hidden under O (USB at top edge)",
+           "BACK: XIAO dual-mount under O (USB at top edge)",
            fill=(220, 220, 220), font=font_small)
     img.save(path)
 
@@ -775,10 +844,14 @@ def build_library():
     lib_dir = os.path.join(OUT_DIR, "momoko.pretty")
     os.makedirs(lib_dir, exist_ok=True)
     fps = {
-        "Kailh_socket_MX": switch_footprint("M", "SW1"),
         "MX_throughhole": switch_footprint("O", "SW3"),
-        "XIAO_RP2040_back": xiao_footprint(),
+        "XIAO_RP2040_dual_back": xiao_footprint(),
+        "MountingHole_M2": mount_hole_footprint("MK"),
     }
+    # Remove stale footprints from earlier revisions.
+    for stale in os.listdir(lib_dir):
+        if stale.endswith(".kicad_mod") and stale[:-10] not in fps:
+            os.remove(os.path.join(lib_dir, stale))
     for name, text in fps.items():
         with open(os.path.join(lib_dir, name + ".kicad_mod"), "w") as f:
             f.write(library_footprint(text, name))

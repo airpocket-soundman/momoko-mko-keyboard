@@ -1,0 +1,6 @@
+(footprint "MountingHole_M2" (version 20240108) (generator "momoko-mko-generator") (layer "F.Cu")
+    (descr "M2 mounting hole, NPTH, no copper")
+    (property "Reference" "REF**" (at -3.2 0 0) (layer "B.SilkS") (uuid "5a1b718b-9707-47ee-a800-c67a76d2e886") (effects (font (size 0.8 0.8) (thickness 0.12)) (justify mirror)))
+    (property "Value" "MountingHole_M2" (at 0 -2.2 0) (layer "F.Fab") (uuid "8d799ccf-efb5-4292-9f3e-5d9a49930ddc") (effects (font (size 0.8 0.8) (thickness 0.12))))
+    (pad "" np_thru_hole circle (at 0 0) (size 2.2 2.2) (drill 2.2) (layers "*.Cu" "*.Mask") (uuid "969e846f-412e-4036-8d9b-995e4c7c9988"))
+  )

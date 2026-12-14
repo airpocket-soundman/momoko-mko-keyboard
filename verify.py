@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify momoko-mko.kicad_pcb rev 2 (and basic .kicad_sch sanity).
+"""Verify momoko-mko.kicad_pcb rev 3 (and basic .kicad_sch sanity).
 
 Checks:
 1. Both files parse as balanced S-expressions.
@@ -10,13 +10,21 @@ Checks:
    top row spans only the O cell width + margins).
 4. XIAO footprint is on B.Cu, centred under the O switch, body
    within the board outline, USB end flush with the top edge.
-5. O switch pads are through-hole; M/K socket pads are SMD on B.Cu.
+5. All switch pads through-hole; XIAO dual-purpose pads: each
+   pin has an SMD carrier pad on B.Cu AND a phi0.9 TH hole
+   (phi1.7 pads) at the same centre on the module edge
+   (+-8.9 mm), first pad 2.91 mm from top edge.
 6. Every footprint pad centre lies inside the outline.
 7. Net assignments: switch pad 1 -> KEY_<letter>, pad 2 -> GND;
    XIAO D0/D1/D2 -> KEY_M/KEY_K/KEY_O, XIAO GND -> GND.
-8. Each KEY_* net has segments; via counts M=1, K=1, O=0;
+8. Each KEY_* net has segments; via counts M=1, K=2, O=0;
    GND zones exist on F.Cu and B.Cu.
-9. Clearance: every signal segment keeps >= 0.12 mm edge clearance
+9. M2 mounting holes (NPTH phi2.2) near M-K midpoint (exact)
+   and K-O midpoint offset 2.10 mm (midpoint is under the
+   XIAO body; hole edge >= 0.3 mm south of the XIAO body).
+10. Key letters M/K/O all on F.SilkS just below their switch
+    centre hole (same offset +3.8 mm south, same 2.5 mm size).
+10. Clearance: every signal segment keeps >= 0.12 mm edge clearance
    from pads/holes of other nets on the same layer (through-hole
    and NPTH count on both layers), >= 0.4 mm centre distance from
    other nets' segments on the same layer, and stays inside the
@@ -129,6 +137,24 @@ def dist_segment_segment(a, b, c, d):
                dist_point_segment(c, a, b), dist_point_segment(d, a, b))
 
 
+def dist_segment_pad(a, b, centre, half):
+    """Distance from segment a-b to an axis-aligned pad shape:
+    circle when half is a scalar radius, rectangle with half
+    extents (hx, hy) otherwise."""
+    if not isinstance(half, tuple):
+        return dist_point_segment(centre, a, b) - half
+    cx, cy = centre
+    hx, hy = half
+    corners = [(cx - hx, cy - hy), (cx + hx, cy - hy),
+               (cx + hx, cy + hy), (cx - hx, cy + hy)]
+    # Segment endpoint inside the rectangle, or crossing an edge.
+    for px, py in (a, b):
+        if abs(px - cx) <= hx and abs(py - cy) <= hy:
+            return -min(hx - abs(px - cx), hy - abs(py - cy))
+    return min(dist_segment_segment(a, b, corners[i], corners[(i + 1) % 4])
+               for i in range(4))
+
+
 def main():
     failures = []
 
@@ -211,8 +237,26 @@ def main():
                 ref = prop[2]
         at = child(fp, "at")
         footprints[ref] = (fp, float(at[1]), float(at[2]))
-    check(sorted(footprints) == ["SW1", "SW2", "SW3", "U1"],
+    check(sorted(footprints) == ["MH_KO", "MH_MK", "SW1", "SW2", "SW3", "U1"],
           f"footprints present: {sorted(footprints)}")
+    # Mounting holes vs switch centres (KiCad coords, y down):
+    # MH_MK at exact M-K midpoint; MH_KO at K-O midpoint offset
+    # (+0.981, -1.855) in keyboard coords = (+0.981, +1.855)
+    # KiCad, i.e. 2.10 mm from the midpoint (closest spot with
+    # hole edge >= 0.3 mm south of the XIAO body).
+    for mh, sw_a, sw_b, off in (("MH_MK", "SW1", "SW2", (0.0, 0.0)),
+                                ("MH_KO", "SW2", "SW3", (0.981, 1.855))):
+        mx_ = (footprints[sw_a][1] + footprints[sw_b][1]) / 2 + off[0]
+        my_ = (footprints[sw_a][2] + footprints[sw_b][2]) / 2 + off[1]
+        dx = footprints[mh][1] - mx_
+        dy = footprints[mh][2] - my_
+        check(abs(dx) < 0.01 and abs(dy) < 0.01,
+              f"{mh} at expected midpoint position "
+              f"({footprints[mh][1]:.3f}, {footprints[mh][2]:.3f})")
+        pads = children(footprints[mh][0], "pad")
+        check(len(pads) == 1 and pads[0][2] == "np_thru_hole"
+              and child(pads[0], "net") is None,
+              f"{mh} is a single NPTH pad with no net")
 
     # Switch centres vs spec (SW1=M, SW2=K, SW3=O).
     mx, my = footprints["SW1"][1], footprints["SW1"][2]
@@ -243,12 +287,67 @@ def main():
     check(corners_ok, "U1 body corners inside outline (under O cell)")
 
     # Switch mounting types.
-    for ref, want_type in (("SW1", "smd"), ("SW2", "smd"),
+    for ref, want_type in (("SW1", "thru_hole"), ("SW2", "thru_hole"),
                            ("SW3", "thru_hole")):
         fp = footprints[ref][0]
         types = [pad[2] for pad in children(fp, "pad") if pad[1] in ("1", "2")]
         check(types == [want_type, want_type],
               f"{ref} signal pads are {want_type}: {types}")
+
+    # XIAO dual-purpose pads: each pin has an SMD carrier pad on
+    # B.Cu plus a phi0.9 TH hole (phi1.7 pads) at the same
+    # centre on the module edge line; first pad (D0/5V) centre
+    # 2.91 mm below top edge.
+    u1_by_pin = {}
+    for pad in children(u1_fp, "pad"):
+        u1_by_pin.setdefault(pad[1], []).append(pad)
+    check(len(u1_by_pin) == 14,
+          f"U1 has 14 pins: {sorted(u1_by_pin)}")
+    for pin, pads in sorted(u1_by_pin.items()):
+        kinds = sorted(p[2] for p in pads)
+        check(kinds == ["smd", "thru_hole"],
+              f"U1 pin '{pin}' dual pads SMD+TH: {kinds}")
+        centres = {(child(p, "at")[1], child(p, "at")[2]) for p in pads}
+        check(len(centres) == 1,
+              f"U1 pin '{pin}' SMD and TH share one centre")
+        for pad in pads:
+            at = child(pad, "at")
+            lx, ly = float(at[1]), float(at[2])
+            if pad[2] == "smd":
+                check("B.Cu" in child(pad, "layers")[1:],
+                      f"U1 pad '{pin}' SMD on B.Cu")
+            else:
+                size = child(pad, "size")
+                drill = child(pad, "drill")
+                check(abs(float(size[1]) - 1.7) < 1e-6
+                      and abs(float(drill[1]) - 0.9) < 1e-6,
+                      f"U1 pad '{pin}' TH phi1.7 pad / phi0.9 drill")
+            check(abs(abs(lx) - 8.9) < 1e-6,
+                  f"U1 pad '{pin}' centred on module edge (lx={lx:.3f})")
+            if pin in ("D0", "5V"):
+                check(abs((uy + ly) - min(ys) - 2.91) < 0.01,
+                      f"U1 pad '{pin}' centre 2.91mm from top/USB edge "
+                      f"(got {uy + ly - min(ys):.3f})")
+
+    # Key letters: M/K/O gr_text on F.SilkS, just below each
+    # switch centre hole: same relative position (cx, cy+3.8
+    # KiCad, 3.8 mm south of centre) and same 2.5 mm size.
+    letters = {}
+    for text in children(pcb, "gr_text"):
+        if text[1] in ("M", "K", "O") and child(text, "layer")[1] == "F.SilkS":
+            at = child(text, "at")
+            font = child(child(text, "effects"), "font")
+            size = child(font, "size")
+            letters[text[1]] = (float(at[1]), float(at[2]),
+                                float(size[1]))
+    for letter, ref in (("M", "SW1"), ("K", "SW2"), ("O", "SW3")):
+        fx, fy = footprints[ref][1], footprints[ref][2]
+        got = letters.get(letter)
+        check(got is not None and abs(got[0] - fx) < 0.01
+              and abs(got[1] - (fy + 3.8)) < 0.01
+              and abs(got[2] - 2.5) < 0.01,
+              f"silk '{letter}' below {ref} centre hole at {got}, "
+              f"want ({fx:.3f}, {fy + 3.8:.3f}, 2.5)")
 
     # Pads inside outline + net assignments; collect pad geometry
     # for clearance checks: (centre, radius, layers, net, label).
@@ -273,13 +372,16 @@ def main():
                 check(got == want,
                       f"{ref} pad '{pad[1]}' net = {got}, want {want}")
             size = child(pad, "size")
-            radius = max(float(size[1]), float(size[2])) / 2.0
+            sx, sy = float(size[1]), float(size[2])
+            # Circle pads as radius, rectangular pads as half
+            # extents (roundrect corners make this conservative).
+            shape = sx / 2.0 if sx == sy else (sx / 2.0, sy / 2.0)
             layers = child(pad, "layers")[1:]
             if "*.Cu" in layers:
                 pad_layers = {"F.Cu", "B.Cu"}
             else:
                 pad_layers = {l for l in layers if l.endswith(".Cu")}
-            pad_geoms.append(((px, py), radius, pad_layers, got,
+            pad_geoms.append(((px, py), shape, pad_layers, got,
                               f"{ref}.{pad[1] or 'NPTH'}"))
 
     # Segments / vias / zones per net.
@@ -289,7 +391,7 @@ def main():
                 if net_name_of(child(s, "net")) == net_name]
         vias = [v for v in children(pcb, "via")
                 if net_name_of(child(v, "net")) == net_name]
-        want_vias = {"KEY_M": 1, "KEY_K": 1, "KEY_O": 0}[net_name]
+        want_vias = {"KEY_M": 1, "KEY_K": 2, "KEY_O": 0}[net_name]
         check(len(segs) >= 2 and len(vias) == want_vias,
               f"{net_name}: {len(segs)} segments, {len(vias)} via(s) "
               f"(want {want_vias})")
@@ -306,11 +408,10 @@ def main():
     # Clearance: segments vs other nets' pads/holes on same layer.
     worst = (1e9, "")
     for (a, b), layer, net_name, half_w in seg_geoms:
-        for centre, radius, pad_layers, pad_net, label in pad_geoms:
+        for centre, shape, pad_layers, pad_net, label in pad_geoms:
             if layer not in pad_layers or pad_net == net_name:
                 continue
-            clearance = (dist_point_segment(centre, a, b)
-                         - radius - half_w)
+            clearance = dist_segment_pad(a, b, centre, shape) - half_w
             if clearance < worst[0]:
                 worst = (clearance, f"{net_name} {layer} vs {label}")
     check(worst[0] >= 0.12,
