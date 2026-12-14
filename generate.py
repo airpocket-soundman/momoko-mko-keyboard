@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generator for the momoko MKO 3-key keyboard KiCad project (rev 3).
+"""Generator for the momoko MKO 3-key keyboard KiCad project (rev 4).
 
 The .kicad_pcb / .kicad_sch files are emitted as S-expression text
 with all geometry computed here.  After regenerating, refill zones
@@ -59,6 +59,50 @@ Rev 3 design (user direction: simplify assembly):
   board has them filled by KiCad).  Courtyards trimmed to the
   intended stacked overlap (switches +-6.5 mm, XIAO carrier-pad
   row strips).
+
+Rev 4 adds optional NeoPixel RGB LEDs, one per key:
+- Part: OPSCO SK6812MINI-E reverse-mount addressable RGB,
+  LCSC C5149201 (the part KiCad's standard
+  LED_SK6812MINI-E_3.2x2.8mm_P1.5mm_ReverseMount footprint
+  references).  Body 3.2 x 2.8 x 1.78 mm sits on the BACK
+  over a PCB light cutout, leads solder to B.Cu pads on the
+  back (reverse mount: the body-sized cutout means the leads
+  physically cannot reach front pads), light shines through
+  the cutout up into the MX switch LED window.
+- Uniform placement relative to each switch: LED centre at
+  (-0.8, +5.6) mm keyboard coords (north LED window, offset
+  west so the 3.08 x 3.48 mm cutout clears the switch pin-1
+  pad by 0.70 mm).  The footprint is rotated 90 degrees from
+  the KiCad standard orientation (pads in two columns at
+  x = centre +-0.75, y = centre +-2.725) because the standard
+  orientation's east pads would overlap the pin-1 pad.
+  Pin map (keyboard coords, i.e. seen from the top; the
+  footprint is flipped to the back, which mirrors east-west
+  vs the front-side rotation): DIN south-east, GND
+  south-west, VDD north-east, DOUT north-west.  Derived from
+  the KiCad standard footprint pad numbers (1=VSS, 2=DIN,
+  3=VDD, 4=DOUT per the KiCad SK6812 symbol) rotated 90 deg
+  and mirrored for back-side mounting.  Polarity stripe
+  (beside GND/DIN) faces south; silk dot beside DIN on the
+  back.  Pad size 0.82 x 0.9 mm (shortened from the KiCad
+  1.35 mm length so pad inner edges keep >= 0.5 mm from the
+  cutout).  North pads end at switch-relative y = +8.775 on
+  the back, clear of everything on top; assembly order vs
+  switches is unconstrained by the LED (solder LEDs from
+  the back, before the XIAO).
+- Chain: XIAO D3 (GPIO29) -> LED_M -> LED_K -> LED_O,
+  powered from the XIAO 5V pin, GND common.  100 nF 0603
+  decoupling per LED on the back at switch-relative
+  (-4.2, +5.6) (under the switch footprint on B.Cu, clear
+  of the XIAO pad rows for O).
+- LEDs/caps are OPTIONAL population (DNP ok): the board
+  works with them unmounted; unpopulated pads/cutouts do
+  not interfere with switch or keycap.  BUT if the O LED
+  is populated, the XIAO must be pin-header mounted
+  (floated ~2.5 mm) to clear the LED body on the back;
+  castellated flat mounting is only for O-LED-unpopulated
+  builds.  (LED body protrudes ~1.8 mm max below the back
+  surface in the worst case; header float clears it.)
 """
 
 import json
@@ -193,7 +237,8 @@ def xiao_pad_pos(pin):
 
 
 # ---------------------------------------------------------------- nets
-NETS = {0: "", 1: "GND", 2: "KEY_M", 3: "KEY_K", 4: "KEY_O"}
+NETS = {0: "", 1: "GND", 2: "KEY_M", 3: "KEY_K", 4: "KEY_O",
+        5: "LED_5V", 6: "LED_DATA", 7: "LED_MK", 8: "LED_KO"}
 NET_ID = {v: k for k, v in NETS.items() if v}
 
 # Through-hole switch geometry (KiCad local coords, y down), all keys.
@@ -234,9 +279,18 @@ ROUTES_KB = {
     # clears the K centre/peg holes.
     "M": ([("F.Cu", [(2.54, 5.08), (2.54, 12.2), (12.2, 12.2),
                      (12.2, 21.9), (14.8, 21.9), (14.8, 29.5)]),
-           ("B.Cu", [(14.8, 29.5), (17.42, 29.5), (17.42, 46.215),
-                     (32.2, 46.215)])],
-          [(14.8, 29.5)]),
+           # B.Cu north in the corridor and east into the D0
+           # carrier pad, with an F.Cu hop over the O LED north
+           # B.Cu pads (x 21.85..24.17 at y=46.215).
+           ("B.Cu", [(14.8, 29.5), (17.42, 29.5),
+                     (17.42, 46.215), (21.2, 46.215)]),
+           ("F.Cu", [(21.2, 46.215), (26.0, 46.215),
+                     (28.8, 45.9)]),
+           ("B.Cu", [(28.8, 45.9), (30.4, 45.9)], 0.2),
+           ("F.Cu", [(30.4, 45.9), (31.2, 46.215)]),
+           ("B.Cu", [(31.2, 46.215), (32.2, 46.215)])],
+          [(14.8, 29.5), (21.2, 46.215), (28.8, 45.9),
+           (30.4, 45.9), (31.2, 46.215)]),
     # K pin1 -> B.Cu east of the K-O mounting hole (17.65, 26.72)
     # and north under the XIAO body -> via -> F.Cu west into the
     # corridor beside the XIAO left carrier row, up and across
@@ -245,13 +299,17 @@ ROUTES_KB = {
     # pads and the O switch peg hole (18.733, 38.1, phi1.7018);
     # at 0.4 mm wide it cannot satisfy hole clearance, so that
     # run (and its entry jog) is 0.25 mm wide.
-    "K": ([("B.Cu", [(12.065, 24.13), (19.35, 24.13), (19.35, 35.0)]),
-           ("F.Cu", [(19.35, 35.0), (17.45, 35.0), (17.45, 44.8)], 0.25),
-           ("F.Cu", [(17.45, 44.8), (29.5, 44.8), (29.5, 43.675)]),
+    "K": ([("B.Cu", [(12.065, 24.13), (19.2, 24.13), (19.2, 35.0)]),
+           ("F.Cu", [(19.2, 35.0), (17.45, 35.0), (17.45, 44.5),
+                     (18.35, 44.5), (18.35, 47.3)], 0.25),
+           ("B.Cu", [(18.35, 47.3), (29.5, 47.3)]),
+           ("F.Cu", [(29.5, 47.3), (29.5, 43.675)]),
            ("B.Cu", [(29.5, 43.675), (32.2, 43.675)])],
-          [(19.35, 35.0), (29.5, 43.675)]),
-    # O pin1 -> short B.Cu hop under the XIAO body to D2 carrier pad.
-    "O": ([("B.Cu", [(26.353, 43.18), (28.5, 43.18), (28.5, 41.135),
+          [(19.2, 35.0), (18.35, 47.3), (29.5, 47.3),
+           (29.5, 43.675)]),
+    # O pin1 -> B.Cu east then south to D2 carrier pad (rev 4:
+    # rerouted east so the LED_KO chain can pass at x=26.35).
+    "O": ([("B.Cu", [(26.353, 43.18), (29.5, 42.9), (29.5, 41.135),
                      (32.2, 41.135)])],
           []),
 }
@@ -269,9 +327,13 @@ for _key, _pin in KEY_TO_PIN.items():
 TRACE_W = 0.4
 VIA_SIZE, VIA_DRILL = 0.6, 0.3
 
-# No GND stitching vias needed: switch pin 2 through-holes tie
-# the F.Cu/B.Cu pours together; XIAO GND carrier pad ties B.Cu.
-GND_VIAS_KB = []
+# GND stitching vias (rev 4: LED traces/cutouts fragment the
+# pours, so stitch F.Cu/B.Cu islands in open areas).
+GND_VIAS_KB = [(2.0, 16.0), (-8.0, 8.0), (8.0, 16.0),
+               (28.0, 32.0), (27.5, 44.5),
+               (22.0, 32.0), (18.0, 20.0), (19.7, 23.0),
+               (29.6, 35.5), (30.55, 44.8),
+               (5.0, 16.0)]
 
 # M2 mounting holes, keyboard coords, near key midpoints.
 # M-K: exact midpoint.  K-O: 2.10 mm from the midpoint
@@ -279,6 +341,178 @@ GND_VIAS_KB = []
 MOUNT_HOLES_KB = {"MK": (4.7625, 9.525), "KO": (17.65, 26.72)}
 MOUNT_HOLE_DRILL = 2.2
 
+# ---------------------------------------------------------------- LEDs
+# SK6812MINI-E reverse-mount, uniform per key (see docstring).
+# LED centre relative to switch centre, keyboard coords.
+LED_REL_KB = (-0.8, 5.6)
+# Pads relative to LED centre, keyboard coords (seen from the
+# top).  KiCad standard footprint pads (local, y down):
+# 1=VSS (-2.725, +0.75), 2=DIN (-2.725, -0.75),
+# 3=VDD (+2.725, -0.75), 4=DOUT (+2.725, +0.75).  Rotated
+# 90 deg and flipped to the back side (east-west mirror):
+# DIN SE, GND SW, VDD NE, DOUT NW.  Pads are on B.Cu.
+# Pad size (x, y); cutout half extents.
+LED_PADS_KB = {
+    "DIN": (0.75, -2.725),
+    "GND": (-0.75, -2.725),
+    "VDD": (0.75, 2.725),
+    "DOUT": (-0.75, 2.725),
+}
+LED_PAD_SIZE = (0.82, 0.9)
+LED_CUTOUT_HALF = (1.54, 1.74)  # 3.08 x 3.48 mm light hole
+# 100 nF 0603 decoupling cap on B.Cu, centre relative to switch;
+# pad 1 (VDD) north, pad 2 (GND) south, centres +-0.8 in y.
+CAP_REL_KB = (-4.2, 5.6)
+CAP_PAD_SIZE = (0.85, 0.9)
+CAP_PAD_DY = 0.8
+
+
+def led_centre_kb(key):
+    cx, cy = KEYS_KB[key]
+    return (cx + LED_REL_KB[0], cy + LED_REL_KB[1])
+
+
+def led_pad_kb(key, pin):
+    cx, cy = led_centre_kb(key)
+    dx, dy = LED_PADS_KB[pin]
+    return (cx + dx, cy + dy)
+
+
+def cap_centre_kb(key):
+    cx, cy = KEYS_KB[key]
+    return (cx + CAP_REL_KB[0], cy + CAP_REL_KB[1])
+
+
+LED_CHAIN_NET = {"M": ("LED_DATA", "LED_MK"),
+                 "K": ("LED_MK", "LED_KO"),
+                 "O": ("LED_KO", None)}
+
+# LED routes, keyboard coords, same format as ROUTES_KB.
+# LED pads are on B.Cu (back-side reverse mount; DIN SE,
+# GND SW, VDD NE, DOUT NW in kb coords).  Hand-routed around
+# the existing KEY_* routes, mounting holes and switch pads;
+# DRC + verify.py clearance checks apply.
+LED_ROUTES_KB = {
+    # 5V: XIAO 5V carrier pad (left column, B.Cu) -> via -> F.Cu
+    # trunk at x=13.6 (west of the XIAO left TH pads, east of
+    # the board step edge).  O VDD (NE pad) from the north via
+    # a B.Cu stub; C3 from an F.Cu branch west/south.  K VDD
+    # from the east on B.Cu (via at (10.6, 27.5), south of the
+    # LED_DATA B.Cu run); C2 from an F.Cu branch at y=29.45.
+    # M VDD from the east/north on B.Cu (via at (-0.05, 10.6));
+    # C1 from an F.Cu branch west at y=10.6 then B.Cu south.
+    "LED_5V": ([
+        ("B.Cu", [(14.913, 46.215), (13.6, 46.215)]),
+        ("F.Cu", [(13.6, 46.215), (13.6, 48.4), (29.0, 48.4),
+                  (30.6, 47.9)], 0.25),
+        ("B.Cu", [(30.6, 47.9), (30.6, 46.7),
+                  (23.763, 46.7)], 0.2),
+        ("F.Cu", [(19.613, 48.4), (19.613, 44.75)]),
+        ("B.Cu", [(19.613, 44.75), (19.613, 44.5)]),
+        ("F.Cu", [(13.6, 46.215), (13.6, 27.5)]),
+        ("F.Cu", [(13.6, 29.45), (5.325, 29.45),
+                  (5.325, 25.9)], 0.25),
+        ("B.Cu", [(5.325, 25.9), (5.325, 25.45)]),
+        ("F.Cu", [(13.6, 27.5), (10.6, 27.5)]),
+        ("B.Cu", [(10.6, 27.5), (9.475, 27.5),
+                  (9.475, 27.375)]),
+        ("B.Cu", [(13.6, 27.5), (16.0, 27.5), (16.0, 25.8),
+                  (15.5, 25.8)]),
+        ("F.Cu", [(15.5, 25.8), (15.5, 21.3), (16.2, 21.3),
+                  (16.2, 8.8), (7.0, 8.8)]),
+        ("B.Cu", [(7.0, 8.8), (7.0, 7.9), (1.9, 7.9),
+                  (1.9, 9.85), (0.4, 9.85)]),
+        ("B.Cu", [(0.4, 9.85), (0.4, 8.325), (-0.05, 8.325)]),
+        ("F.Cu", [(0.4, 9.85), (-4.2, 9.85),
+                  (-4.2, 7.2)], 0.2),
+        ("B.Cu", [(-4.2, 7.2), (-4.2, 6.4)]),
+    ], [(13.6, 46.215), (30.6, 47.9), (19.613, 44.75),
+        (5.325, 25.9), (10.6, 27.5), (13.6, 27.5),
+        (15.5, 25.8), (7.0, 8.8), (0.4, 9.85),
+        (-4.2, 7.2)]),
+    # Data: XIAO D3 carrier pad -> B.Cu west/south under the
+    # module, F.Cu hop over the KEY_K B.Cu vertical, B.Cu west
+    # (0.2 mm run threading north of the K-O mounting hole and
+    # the K LED north pads) and south at x=1.1, F.Cu hop over
+    # the 5V B.Cu trunk, west at y=9.2, F.Cu south
+    # around the M cell, east into a via east of LED_M
+    # DIN (SE pad), B.Cu stub west into the pad.
+    "LED_DATA": ([
+        ("B.Cu", [(32.713, 38.595), (30.5, 38.595),
+                  (30.5, 33.5), (20.5, 33.5), (20.5, 28.25)]),
+        ("F.Cu", [(20.5, 28.25), (18.5, 28.25)], 0.25),
+        ("B.Cu", [(18.5, 28.25), (15.0, 28.15), (1.1, 28.15)],
+         0.2),
+        ("B.Cu", [(1.1, 28.15), (1.1, 10.6)], 0.25),
+        ("F.Cu", [(1.1, 10.6), (1.1, 9.2), (-2.4, 9.2)], 0.2),
+        ("B.Cu", [(-2.4, 9.2), (-6.5, 9.2)], 0.2),
+        ("F.Cu", [(-6.5, 9.2), (-6.5, -1.4),
+                  (-4.0, -1.4), (-2.35, 1.0)], 0.25),
+        ("F.Cu", [(-2.35, 1.0), (-2.35, 2.875),
+                  (0.9, 2.875)], 0.2),
+        ("B.Cu", [(0.9, 2.875), (-0.05, 2.875)]),
+    ], [(20.5, 28.25), (18.5, 28.25), (1.1, 10.6),
+        (-2.4, 9.2), (-6.5, 9.2), (0.9, 2.875)]),
+    # LED_M DOUT (NW pad) -> LED_K DIN (SE pad): B.Cu north
+    # (staying south of the staircase notch corner at
+    # (-1.5, 11.025) for edge clearance), F.Cu diagonal/east
+    # at y=11.4 with a B.Cu hop over the KEY_M F.Cu vertical
+    # at x=2.54, B.Cu north east of the K centre hole, west
+    # into DIN from the east.
+    "LED_MK": ([
+        ("B.Cu", [(-1.55, 8.325), (-1.7, 8.325),
+                  (-1.7, 10.15), (-0.7, 10.5)]),
+        ("F.Cu", [(-0.7, 10.5), (0.0, 11.4), (1.84, 11.4)],
+         0.2),
+        ("B.Cu", [(1.84, 11.4), (3.24, 11.4)], 0.2),
+        ("F.Cu", [(3.24, 11.4), (12.9, 11.4)], 0.2),
+        ("B.Cu", [(12.9, 11.4), (12.9, 21.55),
+                  (9.475, 21.55)]),
+    ], [(-0.7, 10.5), (1.84, 11.4), (3.24, 11.4),
+        (12.9, 11.4)]),
+    # LED_K DOUT (NW pad) -> LED_O DIN (SE pad): B.Cu west,
+    # F.Cu north/east at y=28.8 with a B.Cu hop over the 5V
+    # F.Cu branch, B.Cu east, F.Cu north at x=16.4 (east of
+    # the XIAO left TH pads) and east at y=34.2, B.Cu north
+    # and west into DIN from the east.
+    "LED_KO": ([
+        ("B.Cu", [(7.975, 27.375), (6.2, 27.375)]),
+        ("F.Cu", [(6.2, 27.375), (6.2, 28.8), (8.8, 28.8)]),
+        ("B.Cu", [(8.8, 28.8), (10.2, 28.8)]),
+        ("F.Cu", [(10.2, 28.8), (12.9, 28.8)]),
+        ("B.Cu", [(12.9, 28.8), (16.4, 28.8)]),
+        ("F.Cu", [(16.4, 28.8), (16.4, 34.2), (26.35, 34.2)]),
+        ("B.Cu", [(26.35, 34.2), (26.35, 40.975),
+                  (23.763, 40.975)]),
+    ], [(6.2, 27.375), (8.8, 28.8), (10.2, 28.8),
+        (12.9, 28.8), (16.4, 28.8), (26.35, 34.2)]),
+    # LED GND pads (SW): B.Cu stubs west into the switch GND
+    # pin-2 pads, plus stitches tying the O switch GND pad
+    # area to the pour (pours alone might island around the
+    # cutouts / under the XIAO).
+    "GND": ([
+        ("B.Cu", [(-1.55, 2.875), (-3.0, 2.875)]),
+        ("B.Cu", [(7.975, 21.925), (6.2, 21.925)]),
+        ("B.Cu", [(5.715, 21.59), (3.0, 21.59), (3.0, 18.0)]),
+        ("F.Cu", [(-3.81, 2.54), (-5.8, 2.54), (-5.8, 5.0)]),
+        ("B.Cu", [(19.613, 42.9), (19.613, 39.4),
+                  (20.003, 39.4)]),
+        ("F.Cu", [(20.003, 40.64), (20.003, 39.4)]),
+        ("B.Cu", [(20.003, 39.4), (19.95, 37.5),
+                  (19.85, 36.0), (19.85, 23.3),
+                  (19.7, 23.0)], 0.2),
+        # Explicit GND tie: O-area GND (C3 track / SW3 pad via)
+        # north on F.Cu, west over the KEY_K via, down B.Cu in
+        # the corridor east of the XIAO left carrier row into
+        # the U1 GND carrier pad (pours alone island here).
+        ("F.Cu", [(20.003, 39.4), (18.3, 39.4), (18.3, 43.9),
+                  (19.0, 43.9), (19.0, 47.9), (17.6, 47.9),
+                  (16.92, 47.55)], 0.2),
+        ("B.Cu", [(14.913, 43.675), (16.92, 43.675),
+                  (16.92, 47.55)], 0.2),
+        ("B.Cu", [(22.263, 40.975), (20.8, 40.975)]),
+    ], [(20.003, 39.4), (16.92, 47.55)]),
+}
 
 def uid():
     return str(uuid.uuid4())
@@ -300,7 +534,8 @@ def switch_footprint(key, ref):
                  f'(uuid "{uid()}") (at {fmt(cx)} {fmt(cy)})')
     lines.append(f'    (descr "{descr}")')
     lines.append(f'    (tags "keyboard switch")')
-    lines.append(f'    (property "Reference" "{ref}" (at 0 -8.5 0) '
+    # Reference south of the switch (north side is the LED).
+    lines.append(f'    (property "Reference" "{ref}" (at 0 8.5 0) '
                  f'(layer "F.SilkS") (uuid "{uid()}") '
                  f'(effects (font (size 1 1) (thickness 0.15))))')
     lines.append(f'    (property "Value" "MX_{key}" (at 0 8.5 0) '
@@ -313,10 +548,19 @@ def switch_footprint(key, ref):
     # courtyard/silk box.
     silk_half = 6.5
     crtyd_half = 6.5
-    lines.append(f'    (fp_rect (start {fmt(-silk_half)} {fmt(-silk_half)}) '
-                 f'(end {fmt(silk_half)} {fmt(silk_half)}) '
-                 f'(stroke (width 0.12) (type default)) (fill none) '
-                 f'(layer "F.SilkS") (uuid "{uid()}"))')
+    # Silk box with the north border split around the LED
+    # cutout (rev 4: cutout spans x -2.34..0.74 at y=-6.5
+    # KiCad, i.e. kb y=+6.5 north of centre).
+    for (x1, y1), (x2, y2) in (
+            ((-silk_half, silk_half), (silk_half, silk_half)),
+            ((silk_half, silk_half), (silk_half, -silk_half)),
+            ((silk_half, -silk_half), (1.0, -silk_half)),
+            ((-2.6, -silk_half), (-silk_half, -silk_half)),
+            ((-silk_half, -silk_half), (-silk_half, silk_half))):
+        lines.append(f'    (fp_line (start {fmt(x1)} {fmt(y1)}) '
+                     f'(end {fmt(x2)} {fmt(y2)}) '
+                     f'(stroke (width 0.12) (type default)) '
+                     f'(layer "F.SilkS") (uuid "{uid()}"))')
     lines.append(f'    (fp_rect (start {fmt(-crtyd_half)} {fmt(-crtyd_half)}) '
                  f'(end {fmt(crtyd_half)} {fmt(crtyd_half)}) '
                  f'(stroke (width 0.05) (type default)) (fill none) '
@@ -379,13 +623,14 @@ def xiao_footprint():
                      f'(end {fmt(x2)} 8.6) '
                      f'(stroke (width 0.05) (type default)) (fill none) '
                      f'(layer "B.CrtYd") (uuid "{uid()}"))')
-    lines.append(f'    (fp_text user "USB" (at 0 {fmt(-hh + 2.2)} 0) '
+    lines.append(f'    (fp_text user "USB" (at 0 {fmt(-hh + 1.525)} 0) '
                  f'(layer "B.SilkS") (uuid "{uid()}") '
                  f'(effects (font (size 1.2 1.2) (thickness 0.2)) '
                  f'(justify mirror)))')
     # Castellated carrier pads: B.Cu SMD, centred on the module
     # edge line, extending in/out for the solder fillet.
-    pin_net = {"D0": "KEY_M", "D1": "KEY_K", "D2": "KEY_O", "GND": "GND"}
+    pin_net = {"D0": "KEY_M", "D1": "KEY_K", "D2": "KEY_O",
+               "D3": "LED_DATA", "5V": "LED_5V", "GND": "GND"}
     for pin in RIGHT_PINS + LEFT_PINS:
         px, py = pcb(*carrier_pad_kb(pin))
         lx, ly = px - cx, py - cy
@@ -410,7 +655,7 @@ def xiao_footprint():
         # Pin name on back silkscreen, just inside the row.
         # D3/3V3/D10 labels are omitted: they would land on the
         # O switch peg holes / pin pads underneath the module.
-        if pin in ("D3", "3V3", "D10"):
+        if pin in ("D3", "3V3", "D10", "GND"):
             continue
         inward = -3.4 if pin in RIGHT_PINS else 3.4
         lines.append(
@@ -443,6 +688,108 @@ def mount_hole_footprint(key):
     return "\n".join(lines)
 
 
+def led_footprint(key, ref):
+    """SK6812MINI-E reverse-mount LED (optional population).
+
+    Footprint origin at the LED centre; pads on B.Cu, body on
+    the back over the Edge.Cuts light hole, soldered from the
+    back.  Local KiCad coords: x = kb dx, y = -kb dy.
+    """
+    cx, cy = pcb(*led_centre_kb(key))
+    din_net, dout_net = LED_CHAIN_NET[key]
+    pad_net = {"DIN": din_net, "DOUT": dout_net,
+               "VDD": "LED_5V", "GND": "GND"}
+    lines = []
+    lines.append(f'  (footprint "momoko:SK6812MINI-E_reverse" '
+                 f'(layer "B.Cu") (uuid "{uid()}") '
+                 f'(at {fmt(cx)} {fmt(cy)})')
+    lines.append(f'    (descr "SK6812MINI-E reverse-mount RGB LED '
+                 f'(LCSC C5149201), optional/DNP ok, back-side '
+                 f'mount over light cutout, pads B.Cu: '
+                 f'DIN SE, GND SW, VDD NE, DOUT NW (kb coords), '
+                 f'polarity stripe south")')
+    lines.append(f'    (attr smd)')
+    lines.append(f'    (tags "led neopixel sk6812mini-e reverse")')
+    # Reference on the back (visible; top is under the switch).
+    lines.append(f'    (property "Reference" "{ref}" (at -3.5 6.8 0) '
+                 f'(layer "B.Fab") (uuid "{uid()}") '
+                 f'(effects (font (size 0.8 0.8) (thickness 0.12)) '
+                 f'(justify mirror)))')
+    lines.append(f'    (property "Value" "SK6812MINI-E" (at 0 -5.2 0) '
+                 f'(layer "B.Fab") (uuid "{uid()}") '
+                 f'(effects (font (size 0.8 0.8) (thickness 0.12)) '
+                 f'(justify mirror)))')
+    # Light-hole cutout (Edge.Cuts rectangle).
+    hx, hy = LED_CUTOUT_HALF
+    for (x1, y1), (x2, y2) in (((-hx, -hy), (hx, -hy)),
+                               ((hx, -hy), (hx, hy)),
+                               ((hx, hy), (-hx, hy)),
+                               ((-hx, hy), (-hx, -hy))):
+        lines.append(f'    (fp_line (start {fmt(x1)} {fmt(y1)}) '
+                     f'(end {fmt(x2)} {fmt(y2)}) '
+                     f'(stroke (width 0.1) (type solid)) '
+                     f'(layer "Edge.Cuts") (uuid "{uid()}"))')
+    # Polarity/orientation mark on the back silk: dot east of
+    # the DIN pad (kb SE = KiCad local (+0.75, +2.725)), on
+    # the DIN/GND stripe side.  Visible from the back during
+    # LED soldering (mirrored view: DIN appears south-west).
+    lines.append(f'    (fp_circle (center 1.55 2.725) (end 1.7 2.725) '
+                 f'(stroke (width 0.12) (type solid)) (fill yes) '
+                 f'(layer "B.SilkS") (uuid "{uid()}"))')
+    # No courtyard: the LED stacks under the switch by design
+    # (same rationale as the XIAO footprint).
+    for pin in ("DIN", "GND", "VDD", "DOUT"):
+        dx, dy = LED_PADS_KB[pin]
+        net_name = pad_net[pin]
+        net_part = (f' (net {NET_ID[net_name]} "{net_name}")'
+                    if net_name else '')
+        lines.append(
+            f'    (pad "{pin}" smd roundrect '
+            f'(at {fmt(dx)} {fmt(-dy)}) '
+            f'(size {LED_PAD_SIZE[0]} {LED_PAD_SIZE[1]}) '
+            f'(layers "B.Cu" "B.Paste" "B.Mask") '
+            f'(roundrect_rratio 0.25){net_part} (uuid "{uid()}"))')
+    lines.append('  )')
+    return "\n".join(lines)
+
+
+def cap_footprint(key, ref):
+    """100 nF 0603 LED decoupling cap on B.Cu (optional/DNP ok).
+
+    Pad 1 (north, kb +y) = LED_5V, pad 2 (south) = GND.
+    """
+    cx, cy = pcb(*cap_centre_kb(key))
+    lines = []
+    lines.append(f'  (footprint "momoko:C_0603_back" (layer "B.Cu") '
+                 f'(uuid "{uid()}") (at {fmt(cx)} {fmt(cy)})')
+    lines.append(f'    (descr "100nF 0603 LED decoupling, back side, '
+                 f'optional/DNP ok, pad1 north = LED_5V")')
+    lines.append(f'    (attr smd)')
+    lines.append(f'    (property "Reference" "{ref}" (at -2.2 0 0) '
+                 f'(layer "B.Fab") (uuid "{uid()}") '
+                 f'(effects (font (size 0.8 0.8) (thickness 0.12)) '
+                 f'(justify mirror)))')
+    lines.append(f'    (property "Value" "100nF" (at 2.2 0 0) '
+                 f'(layer "B.Fab") (uuid "{uid()}") '
+                 f'(effects (font (size 0.8 0.8) (thickness 0.12)) '
+                 f'(justify mirror)))')
+    lines.append(f'    (fp_rect (start -0.9 -1.3) (end 0.9 1.3) '
+                 f'(stroke (width 0.05) (type solid)) (fill none) '
+                 f'(layer "B.CrtYd") (uuid "{uid()}"))')
+    for num, dy_kb, net_name in (("1", CAP_PAD_DY, "LED_5V"),
+                                 ("2", -CAP_PAD_DY, "GND")):
+        nid = NET_ID[net_name]
+        lines.append(
+            f'    (pad "{num}" smd roundrect '
+            f'(at 0 {fmt(-dy_kb)}) '
+            f'(size {CAP_PAD_SIZE[0]} {CAP_PAD_SIZE[1]}) '
+            f'(layers "B.Cu" "B.Paste" "B.Mask") '
+            f'(roundrect_rratio 0.25) '
+            f'(net {nid} "{net_name}") (uuid "{uid()}"))')
+    lines.append('  )')
+    return "\n".join(lines)
+
+
 LAYERS = [
     (0, "F.Cu", "signal"), (2, "B.Cu", "signal"),
     (9, "F.Adhes", "user"), (11, "B.Adhes", "user"),
@@ -463,7 +810,7 @@ def build_pcb():
     out.append('  (generator_version "2.0")')
     out.append('  (general (thickness 1.6) (legacy_teardrops no))')
     out.append('  (paper "A4")')
-    out.append('  (title_block (title "momoko MKO keyboard") (rev "3"))')
+    out.append('  (title_block (title "momoko MKO keyboard") (rev "4"))')
     out.append('  (layers')
     for num, name, kind in LAYERS:
         out.append(f'    ({num} "{name}" {kind})')
@@ -484,10 +831,31 @@ def build_pcb():
         out.append(switch_footprint(key, f"SW{i}"))
     for key in MOUNT_HOLES_KB:
         out.append(mount_hole_footprint(key))
+    for i, key in enumerate("MKO", start=1):
+        out.append(led_footprint(key, f"D{i}"))
+        out.append(cap_footprint(key, f"C{i}"))
     # Signal traces + layer-change vias.
     for key in "MKO":
         nid = NET_ID[f"KEY_{key}"]
         layers, vias = ROUTES_KB[key]
+        for entry in layers:
+            layer, pts_kb = entry[0], entry[1]
+            width = entry[2] if len(entry) > 2 else TRACE_W
+            pts = [pcb(x, y) for x, y in pts_kb]
+            for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+                out.append(f'  (segment (start {fmt(x1)} {fmt(y1)}) '
+                           f'(end {fmt(x2)} {fmt(y2)}) (width {width}) '
+                           f'(layer "{layer}") (net {nid}) '
+                           f'(uuid "{uid()}"))')
+        for x_kb, y_kb in vias:
+            vx, vy = pcb(x_kb, y_kb)
+            out.append(f'  (via (at {fmt(vx)} {fmt(vy)}) '
+                       f'(size {VIA_SIZE}) (drill {VIA_DRILL}) '
+                       f'(layers "F.Cu" "B.Cu") (net {nid}) '
+                       f'(uuid "{uid()}"))')
+    # LED chain / power / GND stub traces + vias.
+    for net_name, (layers, vias) in LED_ROUTES_KB.items():
+        nid = NET_ID[net_name]
         for entry in layers:
             layer, pts_kb = entry[0], entry[1]
             width = entry[2] if len(entry) > 2 else TRACE_W
@@ -513,9 +881,9 @@ def build_pcb():
     for layer in ("F.Cu", "B.Cu"):
         out.append(f'  (zone (net {NET_ID["GND"]}) (net_name "GND") '
                    f'(layer "{layer}") (uuid "{uid()}") (hatch edge 0.5)')
-        out.append('    (connect_pads (clearance 0.3))')
+        out.append('    (connect_pads (clearance 0.2))')
         out.append('    (min_thickness 0.25) (filled_areas_thickness no)')
-        out.append('    (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))')
+        out.append('    (fill yes (thermal_gap 0.25) (thermal_bridge_width 0.25))')
         out.append(f'    (polygon (pts {pts_str}))')
         out.append('  )')
     # Key letters just below each switch centre hole: all three
@@ -621,23 +989,29 @@ def build_sch():
     xiao_def, xiao_top = sch_symbol_def("XIAO_RP2040", xiao_left, xiao_right,
                                         width=15.24)
     sw_def, sw_top = sch_symbol_def("MX_SWITCH", ["1"], ["2"], width=7.62)
+    led_def, led_top = sch_symbol_def("SK6812MINI-E", ["DIN", "VDD"],
+                                      ["DOUT", "GND"], width=10.16)
+    cap_def, cap_top = sch_symbol_def("C_100NF", ["1"], ["2"], width=7.62)
 
     out = []
     out.append('(kicad_sch (version 20231120) (generator "momoko-mko-generator")')
     out.append('  (generator_version "2.0")')
     out.append(f'  (uuid "{SHEET_UUID}")')
     out.append('  (paper "A4")')
-    out.append('  (title_block (title "momoko MKO keyboard") (rev "3"))')
+    out.append('  (title_block (title "momoko MKO keyboard") (rev "4"))')
     out.append('  (lib_symbols')
     out.append(xiao_def)
     out.append(sw_def)
+    out.append(led_def)
+    out.append(cap_def)
     out.append('  )')
 
     ux, uy = 80.0, 60.0
     out.append(sch_instance("momoko:XIAO_RP2040", "U1", "XIAO_RP2040",
                             "momoko:XIAO_RP2040_dual_back", ux, uy,
                             xiao_left + xiao_right))
-    pin_label = {"D0": "KEY_M", "D1": "KEY_K", "D2": "KEY_O", "GND": "GND"}
+    pin_label = {"D0": "KEY_M", "D1": "KEY_K", "D2": "KEY_O",
+                 "D3": "LED_DATA", "5V": "LED_5V", "GND": "GND"}
     for side, pins, dx, direction in (
             ("left", xiao_left, -15.24 / 2 - 2.54, -1),
             ("right", xiao_right, 15.24 / 2 + 2.54, 1)):
@@ -658,6 +1032,38 @@ def build_sch():
         out.append(sch_wire_label(sx - 7.62 / 2 - 2.54, sy,
                                   f"KEY_{key}", -1))
         out.append(sch_wire_label(sx + 7.62 / 2 + 2.54, sy, "GND", 1))
+
+    # Optional NeoPixel LEDs D1..D3 (M/K/O) + decoupling C1..C3.
+    for i, key in enumerate("MKO"):
+        lx, ly = 185.0, 40.0 + i * 30.0
+        out.append(sch_instance("momoko:SK6812MINI-E", f"D{i+1}",
+                                "SK6812MINI-E",
+                                "momoko:SK6812MINI-E_reverse",
+                                lx, ly, ["DIN", "VDD", "DOUT", "GND"]))
+        din_net, dout_net = LED_CHAIN_NET[key]
+        # Left pins: DIN (row 0), VDD (row 1).
+        for row, label in ((0, din_net), (1, "LED_5V")):
+            py = ly - (led_top - (row + 1) * 2.54)
+            out.append(sch_wire_label(lx - 10.16 / 2 - 2.54, py,
+                                      label, -1))
+        # Right pins: DOUT (row 0), GND (row 1).
+        for row, label in ((0, dout_net), (1, "GND")):
+            py = ly - (led_top - (row + 1) * 2.54)
+            if label is None:
+                out.append(f'  (no_connect '
+                           f'(at {fmt(lx + 10.16 / 2 + 2.54)} '
+                           f'{fmt(py)}) (uuid "{uid()}"))')
+            else:
+                out.append(sch_wire_label(lx + 10.16 / 2 + 2.54, py,
+                                          label, 1))
+        cx_, cy_ = 225.0, 40.0 + i * 30.0
+        out.append(sch_instance("momoko:C_100NF", f"C{i+1}", "100nF",
+                                "momoko:C_0603_back", cx_, cy_,
+                                ["1", "2"]))
+        out.append(sch_wire_label(cx_ - 7.62 / 2 - 2.54, cy_,
+                                  "LED_5V", -1))
+        out.append(sch_wire_label(cx_ + 7.62 / 2 + 2.54, cy_,
+                                  "GND", 1))
 
     out.append(f'  (sheet_instances (path "/" (page "1")))')
     out.append(')')
@@ -758,8 +1164,15 @@ def build_preview(path):
         d.text((tx, ty), key, fill=(30, 30, 30), font=font_big, anchor="mm")
     tx, ty = T((0.0, -9.9))
     d.text((tx, ty), "momoko", fill=(255, 255, 255), font=font, anchor="mm")
+    # LED light holes (north of each switch, under keycap).
+    for key in "MKO":
+        ex, ey = led_centre_kb(key)
+        hx, hy = LED_CUTOUT_HALF
+        d.rectangle([T((ex - hx, ey + hy)), T((ex + hx, ey - hy))],
+                    fill=(255, 220, 120), outline=(120, 90, 30),
+                    width=2)
     d.text((pad, panel_h - label_h + 6),
-           "TOP: pure staircase silhouette",
+           "TOP: pure staircase, LED light holes (rev 4, optional)",
            fill=(220, 220, 220), font=font_small)
 
     # ---- back view (mirrored horizontally, as seen from behind)
@@ -809,6 +1222,16 @@ def build_preview(path):
         # In back view the D column appears on the left.
         d.text((px - inward, py), pin, fill=(255, 255, 255),
                font=font_small, anchor="mm")
+    # LED bodies in their cutouts + back decoupling caps.
+    for key in "MKO":
+        ex, ey = led_centre_kb(key)
+        d.rounded_rectangle(
+            [T((ex + 1.4, ey + 1.6)), T((ex - 1.4, ey - 1.6))],
+            radius=4, fill=(250, 240, 210), outline=(120, 90, 30),
+            width=2)
+        gx, gy = cap_centre_kb(key)
+        d.rectangle([T((gx + 0.4, gy + 0.8)), T((gx - 0.4, gy - 0.8))],
+                    fill=(180, 140, 90), outline=(90, 70, 40), width=1)
     tx, ty = T((cx, cy - 4.5))
     d.text((tx, ty), "XIAO", fill=(255, 255, 255), font=font, anchor="mm")
     tx, ty = T((_kx, _ky - 9.9))
@@ -847,6 +1270,8 @@ def build_library():
         "MX_throughhole": switch_footprint("O", "SW3"),
         "XIAO_RP2040_dual_back": xiao_footprint(),
         "MountingHole_M2": mount_hole_footprint("MK"),
+        "SK6812MINI-E_reverse": led_footprint("M", "D1"),
+        "C_0603_back": cap_footprint("M", "C1"),
     }
     # Remove stale footprints from earlier revisions.
     for stale in os.listdir(lib_dir):

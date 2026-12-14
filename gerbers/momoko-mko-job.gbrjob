@@ -5,13 +5,13 @@
       "Application": "Pcbnew",
       "Version": "10.0.9"
     },
-    "CreationDate": "2026-12-14T02:19:32+00:00"
+    "CreationDate": "2026-12-14T03:47:02+00:00"
   },
   "GeneralSpecs": {
     "ProjectId": {
       "Name": "momoko-mko",
       "GUID": "6d6f6d6f-6b6f-42d6-9d6b-6f2e6b696361",
-      "Revision": "3"
+      "Revision": "4"
     },
     "Size": {
       "X": 45.963,
@@ -27,9 +27,9 @@
       "PadToPad": 0.2,
       "PadToTrack": 0.2,
       "TrackToTrack": 0.2,
-      "MinLineWidth": 0.25,
-      "TrackToRegion": 0.3,
-      "RegionToRegion": 0.3
+      "MinLineWidth": 0.2,
+      "TrackToRegion": 0.2,
+      "RegionToRegion": 0.2
     }
   ],
   "FilesAttributes": [

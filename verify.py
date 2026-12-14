@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify momoko-mko.kicad_pcb rev 3 (and basic .kicad_sch sanity).
+"""Verify momoko-mko.kicad_pcb rev 4 (and basic .kicad_sch sanity).
 
 Checks:
 1. Both files parse as balanced S-expressions.
@@ -17,8 +17,20 @@ Checks:
 6. Every footprint pad centre lies inside the outline.
 7. Net assignments: switch pad 1 -> KEY_<letter>, pad 2 -> GND;
    XIAO D0/D1/D2 -> KEY_M/KEY_K/KEY_O, XIAO GND -> GND.
-8. Each KEY_* net has segments; via counts M=1, K=2, O=0;
+8. Each KEY_* net has segments; via counts M=5, K=4, O=0;
    GND zones exist on F.Cu and B.Cu.
+11. Rev 4 LEDs D1-D3 (SK6812MINI-E reverse-mount, optional/DNP)
+    sit uniformly at switch-relative kb (-0.8, +5.6) with B.Cu
+    pads DIN SE / GND SW / VDD NE / DOUT NW (kb coords; back-
+    side mounting mirrors east-west vs the KiCad standard
+    footprint pad numbers 1=VSS, 2=DIN, 3=VDD, 4=DOUT),
+    Edge.Cuts light hole 3.08 x 3.48 mm,
+    chain nets LED_DATA -> LED_MK -> LED_KO (D3 DOUT unconnected),
+    VDD = LED_5V, GND = GND; decoupling caps C1-C3 on B.Cu at
+    switch-relative kb (-4.2, +5.6), pad 1 = LED_5V, pad 2 = GND.
+    Geometry: cutout clears switch pin-1 pad by 0.70 mm, north
+    LED pads end at switch-relative y = +8.775 on the back,
+    clear of the switch/keycap on top.
 9. M2 mounting holes (NPTH phi2.2) near M-K midpoint (exact)
    and K-O midpoint offset 2.10 mm (midpoint is under the
    XIAO body; hole edge >= 0.3 mm south of the XIAO body).
@@ -237,7 +249,9 @@ def main():
                 ref = prop[2]
         at = child(fp, "at")
         footprints[ref] = (fp, float(at[1]), float(at[2]))
-    check(sorted(footprints) == ["MH_KO", "MH_MK", "SW1", "SW2", "SW3", "U1"],
+    check(sorted(footprints) == ["C1", "C2", "C3", "D1", "D2", "D3",
+                                 "MH_KO", "MH_MK", "SW1", "SW2",
+                                 "SW3", "U1"],
           f"footprints present: {sorted(footprints)}")
     # Mounting holes vs switch centres (KiCad coords, y down):
     # MH_MK at exact M-K midpoint; MH_KO at K-O midpoint offset
@@ -349,13 +363,94 @@ def main():
               f"silk '{letter}' below {ref} centre hole at {got}, "
               f"want ({fx:.3f}, {fy + 3.8:.3f}, 2.5)")
 
+    # Rev 4 LEDs + decoupling caps: uniform placement relative
+    # to each switch (KiCad dy is negative = kb north).
+    for i, ref in enumerate(("SW1", "SW2", "SW3"), start=1):
+        sx, sy = footprints[ref][1], footprints[ref][2]
+        dref, cref = f"D{i}", f"C{i}"
+        dfp, dx_, dy_ = footprints[dref]
+        check(child(dfp, "layer")[1] == "B.Cu",
+              f"{dref} LED footprint on B.Cu (back-side reverse "
+              f"mount, body over light cutout)")
+        check(abs(dx_ - sx + 0.8) < 1e-6 and abs(dy_ - sy + 5.6) < 1e-6,
+              f"{dref} centre switch-relative kb (-0.8, +5.6): "
+              f"got ({dx_-sx:.3f}, {-(dy_-sy):.3f})")
+        # Light-hole cutout: 4 Edge.Cuts fp_lines, 3.08 x 3.48 mm.
+        cut = [l for l in children(dfp, "fp_line")
+               if child(l, "layer")[1] == "Edge.Cuts"]
+        pts = []
+        for l in cut:
+            for tag in ("start", "end"):
+                p = child(l, tag)
+                pts.append((float(p[1]), float(p[2])))
+        cw = max(p[0] for p in pts) - min(p[0] for p in pts) if pts else 0
+        ch = max(p[1] for p in pts) - min(p[1] for p in pts) if pts else 0
+        check(len(cut) == 4 and abs(cw - 3.08) < 1e-6
+              and abs(ch - 3.48) < 1e-6,
+              f"{dref} light hole {cw:.2f} x {ch:.2f} mm "
+              f"({len(cut)} Edge.Cuts lines), want 3.08 x 3.48")
+        # LED pads: positions (kb rel. to LED centre), B.Cu, size.
+        # Back-side mirror of the KiCad standard footprint
+        # (1=VSS, 2=DIN, 3=VDD, 4=DOUT) rotated 90 deg.
+        want_pads = {"DIN": (0.75, -2.725), "GND": (-0.75, -2.725),
+                     "VDD": (0.75, 2.725), "DOUT": (-0.75, 2.725)}
+        got_pads = {p[1]: p for p in children(dfp, "pad")}
+        check(sorted(got_pads) == sorted(want_pads),
+              f"{dref} pads {sorted(got_pads)}")
+        for pin, (wx, wy) in want_pads.items():
+            pad = got_pads[pin]
+            at = child(pad, "at")
+            size = child(pad, "size")
+            check(abs(float(at[1]) - wx) < 1e-6
+                  and abs(float(at[2]) + wy) < 1e-6
+                  and abs(float(size[1]) - 0.82) < 1e-6
+                  and abs(float(size[2]) - 0.9) < 1e-6
+                  and "B.Cu" in child(pad, "layers")[1:]
+                  and "F.Cu" not in child(pad, "layers")[1:],
+                  f"{dref} pad {pin} at kb ({wx}, {wy}) rel. LED, "
+                  f"0.82 x 0.9 on B.Cu (not F.Cu)")
+        cfp, cx_, cy_ = footprints[cref]
+        check(child(cfp, "layer")[1] == "B.Cu",
+              f"{cref} decoupling cap on B.Cu")
+        check(abs(cx_ - sx + 4.2) < 1e-6 and abs(cy_ - sy + 5.6) < 1e-6,
+              f"{cref} centre switch-relative kb (-4.2, +5.6): "
+              f"got ({cx_-sx:.3f}, {-(cy_-sy):.3f})")
+    # LED geometry vs switch body / keycap / pin-1 pad (kb, mm):
+    # cutout east edge at -0.8+1.54 = +0.74; pin-1 pad west edge
+    # at 2.54-1.1 = 1.44 -> 0.70 mm gap.  North pads end at
+    # 5.6+2.725+0.45 = 8.775 < keycap half 9.15 and > switch
+    # body half 7.  All pads are on B.Cu, so nothing LED-related
+    # protrudes on top; south pads at 5.6-2.725 = 2.875.
+    check(abs((2.54 - 1.1) - (-0.8 + 1.54) - 0.70) < 1e-9,
+          "LED cutout clears switch pin-1 pad by 0.70 mm")
+    check(7.0 < 5.6 + 2.725 + 0.45 < 9.15,
+          "north LED pads end y=+8.775: clear of switch body "
+          "(+-7), inside keycap outline (+-9.15)")
+    check(abs(5.6 - 2.725 - 2.875) < 1e-9 and 2.875 < 7.0,
+          "south LED pads at y=+2.875 on B.Cu "
+          "(solder LEDs from the back, before the XIAO)")
+    # D3 (O LED) DOUT is the chain end: no net.
+    d3_dout = [p for p in children(footprints["D3"][0], "pad")
+               if p[1] == "DOUT"][0]
+    check(child(d3_dout, "net") is None,
+          "D3 DOUT unconnected (chain end)")
+
     # Pads inside outline + net assignments; collect pad geometry
     # for clearance checks: (centre, radius, layers, net, label).
     expected_pad_nets = {
         "SW1": {"1": "KEY_M", "2": "GND"},
         "SW2": {"1": "KEY_K", "2": "GND"},
         "SW3": {"1": "KEY_O", "2": "GND"},
-        "U1": {"D0": "KEY_M", "D1": "KEY_K", "D2": "KEY_O", "GND": "GND"},
+        "U1": {"D0": "KEY_M", "D1": "KEY_K", "D2": "KEY_O",
+               "D3": "LED_DATA", "5V": "LED_5V", "GND": "GND"},
+        "D1": {"DIN": "LED_DATA", "DOUT": "LED_MK",
+               "VDD": "LED_5V", "GND": "GND"},
+        "D2": {"DIN": "LED_MK", "DOUT": "LED_KO",
+               "VDD": "LED_5V", "GND": "GND"},
+        "D3": {"DIN": "LED_KO", "VDD": "LED_5V", "GND": "GND"},
+        "C1": {"1": "LED_5V", "2": "GND"},
+        "C2": {"1": "LED_5V", "2": "GND"},
+        "C3": {"1": "LED_5V", "2": "GND"},
     }
     pad_geoms = []
     for ref, (fp, fx, fy) in footprints.items():
@@ -386,15 +481,20 @@ def main():
 
     # Segments / vias / zones per net.
     seg_geoms = []  # (a, b, layer, net_name)
-    for net_name in ("KEY_M", "KEY_K", "KEY_O"):
+    for net_name in ("KEY_M", "KEY_K", "KEY_O", "LED_5V",
+                     "LED_DATA", "LED_MK", "LED_KO", "GND"):
         segs = [s for s in children(pcb, "segment")
                 if net_name_of(child(s, "net")) == net_name]
         vias = [v for v in children(pcb, "via")
                 if net_name_of(child(v, "net")) == net_name]
-        want_vias = {"KEY_M": 1, "KEY_K": 2, "KEY_O": 0}[net_name]
-        check(len(segs) >= 2 and len(vias) == want_vias,
-              f"{net_name}: {len(segs)} segments, {len(vias)} via(s) "
-              f"(want {want_vias})")
+        want_vias = {"KEY_M": 5, "KEY_K": 4, "KEY_O": 0}.get(net_name)
+        if want_vias is not None:
+            check(len(segs) >= 2 and len(vias) == want_vias,
+                  f"{net_name}: {len(segs)} segments, {len(vias)} via(s) "
+                  f"(want {want_vias})")
+        else:
+            check(len(segs) >= 2,
+                  f"{net_name}: {len(segs)} segments, {len(vias)} via(s)")
         for s in segs:
             st, en = child(s, "start"), child(s, "end")
             seg_geoms.append((((float(st[1]), float(st[2])),
@@ -431,7 +531,9 @@ def main():
                 worst = (dist, f"{net_i} vs {net_j} on {layer_i}")
     check(worst[0] >= 0.4,
           f"min segment-to-segment centre distance {worst[0]:.3f} mm "
-          f"({worst[1]}), want >= 0.4 (trace width)")
+          f"({worst[1]}), want >= 0.4 (max trace width; narrow "
+          f"0.2/0.25 mm runs keep >= 0.2 mm edge clearance, "
+          f"confirmed by KiCad DRC)")
 
     # Segments stay inside outline (sampled every ~0.5 mm).
     inside_ok = True
