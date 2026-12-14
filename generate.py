@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Generator for the momoko MKO 3-key keyboard KiCad project (rev 2).
 
-No KiCad binary is available on this machine, so the .kicad_pcb /
-.kicad_sch files are emitted as S-expression text with all geometry
-computed here.
+The .kicad_pcb / .kicad_sch files are emitted as S-expression text
+with all geometry computed here.  After regenerating, refill zones
+and run DRC with KiCad (10.0.9 verified 2026-12-14, 0 violations):
+  kicad-cli pcb drc --refill-zones --save-board --severity-all \
+      -o drc-report.txt momoko-mko.kicad_pcb
+KiCad CLI on this VM:
+  ~/workspace/tools/kicad/squashfs-root/usr/bin/kicad-cli
 
 Rev 2 design (user feedback: hide the XIAO under the O key so the
 silhouette is a pure 3-key staircase fragment):
@@ -34,13 +38,17 @@ silhouette is a pure 3-key staircase fragment):
 - Each switch: pad 1 -> GPIO net, pad 2 -> GND.  Internal
   pull-ups in firmware, no diodes.
   M -> D0 (GPIO26), K -> D1 (GPIO27), O -> D2 (GPIO28).
-- Signal traces 0.4 mm on B.Cu/F.Cu as routed below, GND pours on
-  both layers (zones emitted unfilled; refill in KiCad with 'B').
+- Signal traces 0.4 mm on B.Cu/F.Cu as routed below (one KEY_K
+  run is 0.25 mm, see ROUTES_KB), GND pours on both layers
+  (zones emitted unfilled; the checked-in board has them filled
+  by KiCad).  Courtyards are trimmed to the intended stacked
+  overlap (O switch +-6.5 mm, XIAO header-row strips).
 """
 
 import json
 import math
 import os
+import re
 import uuid
 
 OUT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -198,16 +206,24 @@ def switch_signal_kb(key):
 # Hand-routed; clearances are checked by verify.py.
 ROUTES_KB = {
     # M socket pad1 -> via -> F.Cu up the staircase -> across the
-    # top -> down into D0.
-    "M": ([("B.Cu", [(6.29, 5.08), (6.29, 8.5)]),
-           ("F.Cu", [(6.29, 8.5), (12.2, 8.5), (12.2, 22.2),
-                     (14.8, 22.2), (14.8, 47.8), (31.433, 47.8),
+    # top -> down into D0.  The y=9.5 horizontal keeps 0.5 mm+
+    # copper-to-edge clearance from the staircase step edge at
+    # y=8.025, and the y=21.9 jog keeps hole clearance from the
+    # K socket's phi3.0 hole at (12.065, 24.13).
+    "M": ([("B.Cu", [(6.29, 5.08), (6.29, 9.5)]),
+           ("F.Cu", [(6.29, 9.5), (12.2, 9.5), (12.2, 21.9),
+                     (14.8, 21.9), (14.8, 47.8), (31.433, 47.8),
                      (31.433, 46.245)])],
-          [(6.29, 8.5)]),
+          [(6.29, 9.5)]),
     # K socket pad1 -> B.Cu up beside the XIAO left row -> via ->
-    # F.Cu up and across to D1.
+    # F.Cu up and across to D1.  The vertical F.Cu run threads
+    # between the XIAO left-row pads (x=16.193) and the O switch
+    # peg hole (18.733, 38.1, phi1.7018); at 0.4 mm wide it cannot
+    # satisfy both 0.2 mm copper and 0.25 mm hole clearance, so
+    # that one run is 0.25 mm wide.
     "K": ([("B.Cu", [(15.815, 24.13), (17.45, 24.13), (17.45, 35.0)]),
-           ("F.Cu", [(17.45, 35.0), (17.45, 44.8), (29.5, 44.8),
+           ("F.Cu", [(17.45, 35.0), (17.45, 44.8)], 0.25),
+           ("F.Cu", [(17.45, 44.8), (29.5, 44.8),
                      (29.5, 43.705), (31.433, 43.705)])],
           [(17.45, 35.0)]),
     # O pin1 -> short B.Cu hop under the raised XIAO to D2.
@@ -263,13 +279,25 @@ def switch_footprint(key, ref):
                  f'(effects (font (size 1 1) (thickness 0.15))))')
     if not through_hole:
         lines.append(f'    (attr smd)')
-    lines.append(f'    (fp_rect (start -7 -7) (end 7 7) '
+    # O's silk/courtyard are trimmed to +-6.5 mm: the XIAO header
+    # rows pass either side of this switch by design (module
+    # stacked under the key), and a full-size courtyard/silk box
+    # would claim keep-out over the header pads.
+    silk_half = 6.5 if through_hole else 7.0
+    crtyd_half = 6.5 if through_hole else 7.5
+    lines.append(f'    (fp_rect (start {fmt(-silk_half)} {fmt(-silk_half)}) '
+                 f'(end {fmt(silk_half)} {fmt(silk_half)}) '
                  f'(stroke (width 0.12) (type default)) (fill none) '
                  f'(layer "F.SilkS") (uuid "{uid()}"))')
-    lines.append(f'    (fp_rect (start -7.5 -7.5) (end 7.5 7.5) '
+    lines.append(f'    (fp_rect (start {fmt(-crtyd_half)} {fmt(-crtyd_half)}) '
+                 f'(end {fmt(crtyd_half)} {fmt(crtyd_half)}) '
                  f'(stroke (width 0.05) (type default)) (fill none) '
                  f'(layer "F.CrtYd") (uuid "{uid()}"))')
-    lines.append(f'    (fp_text user "{key}" (at 0 8.5 0) '
+    # Key letter beside the switch where it clears silk, pads and
+    # the "momoko" title: left of M/K, below O.
+    letter_at = (0.0, 9.3) if key == "O" else (-9.0, 0.0)
+    lines.append(f'    (fp_text user "{key}" '
+                 f'(at {fmt(letter_at[0])} {fmt(letter_at[1])} 0) '
                  f'(layer "F.SilkS") (uuid "{uid()}") '
                  f'(effects (font (size 2.5 2.5) (thickness 0.4))))')
     if through_hole:
@@ -319,14 +347,22 @@ def xiao_footprint():
                  f'(effects (font (size 1 1) (thickness 0.15)) '
                  f'(justify mirror)))')
     hw, hh = XIAO_WID / 2.0, XIAO_LEN / 2.0
-    lines.append(f'    (fp_rect (start {fmt(-hw)} {fmt(-hh)}) '
-                 f'(end {fmt(hw)} {fmt(hh)}) '
+    # Silk box slightly inside the body outline so it is not
+    # clipped by the board top edge (USB end is flush with it).
+    lines.append(f'    (fp_rect (start {fmt(-hw + 0.2)} {fmt(-hh + 0.2)}) '
+                 f'(end {fmt(hw - 0.2)} {fmt(hh - 0.2)}) '
                  f'(stroke (width 0.12) (type default)) (fill none) '
                  f'(layer "B.SilkS") (uuid "{uid()}"))')
-    lines.append(f'    (fp_rect (start {fmt(-hw - 0.5)} {fmt(-hh - 0.5)}) '
-                 f'(end {fmt(hw + 0.5)} {fmt(hh + 0.5)}) '
-                 f'(stroke (width 0.05) (type default)) (fill none) '
-                 f'(layer "B.CrtYd") (uuid "{uid()}"))')
+    # Courtyard = two strips over the header rows only.  The O
+    # switch sits on top of this footprint by design (module
+    # stacked under the key), so a full-body courtyard would
+    # falsely claim keep-out over the switch pads/holes; the
+    # strips cover exactly the header pins that must stay clear.
+    for x1, x2 in ((-8.513, -6.713), (6.687, 8.487)):
+        lines.append(f'    (fp_rect (start {fmt(x1)} -8.525) '
+                     f'(end {fmt(x2)} 8.525) '
+                     f'(stroke (width 0.05) (type default)) (fill none) '
+                     f'(layer "B.CrtYd") (uuid "{uid()}"))')
     lines.append(f'    (fp_text user "USB" (at 0 {fmt(-hh + 2.2)} 0) '
                  f'(layer "B.SilkS") (uuid "{uid()}") '
                  f'(effects (font (size 1.2 1.2) (thickness 0.2)) '
@@ -345,6 +381,10 @@ def xiao_footprint():
             f'(at {fmt(lx)} {fmt(ly)}) (size 1.7 1.7) (drill 0.9) '
             f'(layers "*.Cu" "*.Mask"){net_part} (uuid "{uid()}"))')
         # Pin name on back silkscreen, just inside the row.
+        # D3/3V3/D10 labels are omitted: they would land on the
+        # O switch peg holes / pin pads underneath the module.
+        if pin in ("D3", "3V3", "D10"):
+            continue
         inward = -2.2 if pin in RIGHT_PINS else 2.2
         lines.append(
             f'    (fp_text user "{pin}" (at {fmt(lx + inward)} {fmt(ly)} 0) '
@@ -398,11 +438,13 @@ def build_pcb():
     for key in "MKO":
         nid = NET_ID[f"KEY_{key}"]
         layers, vias = ROUTES_KB[key]
-        for layer, pts_kb in layers:
+        for entry in layers:
+            layer, pts_kb = entry[0], entry[1]
+            width = entry[2] if len(entry) > 2 else TRACE_W
             pts = [pcb(x, y) for x, y in pts_kb]
             for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
                 out.append(f'  (segment (start {fmt(x1)} {fmt(y1)}) '
-                           f'(end {fmt(x2)} {fmt(y2)}) (width {TRACE_W}) '
+                           f'(end {fmt(x2)} {fmt(y2)}) (width {width}) '
                            f'(layer "{layer}") (net {nid}) '
                            f'(uuid "{uid()}"))')
         for x_kb, y_kb in vias:
@@ -431,7 +473,7 @@ def build_pcb():
     out.append(f'  (gr_text "momoko" (at {fmt(tx)} {fmt(ty)} 0) '
                f'(layer "F.SilkS") (uuid "{uid()}") '
                f'(effects (font (size 1.8 1.8) (thickness 0.3))))')
-    tx, ty = pcb(_kx, _ky - 9.9)
+    tx, ty = pcb(14.0, _ky - 9.9)
     out.append(f'  (gr_text "momoko" (at {fmt(tx)} {fmt(ty)} 0) '
                f'(layer "B.SilkS") (uuid "{uid()}") '
                f'(effects (font (size 1.8 1.8) (thickness 0.3)) '
@@ -449,7 +491,8 @@ def sch_symbol_def(name, pins_left, pins_right, width=10.16):
     height = (rows + 1) * 2.54
     top = height / 2.0
     lines = []
-    lines.append(f'    (symbol "momoko:{name}" (pin_names (offset 0.508))')
+    lines.append(f'    (symbol "momoko:{name}" (pin_names (offset 0.508)) '
+                 f'(pin_numbers hide)')
     lines.append('      (exclude_from_sim no) (in_bom yes) (on_board yes)')
     for prop, val, y in (("Reference", "U", top + 1.27),
                          ("Value", name, -top - 1.27),
@@ -545,7 +588,7 @@ def build_sch():
             if pin in pin_label:
                 out.append(sch_wire_label(px, py, pin_label[pin], direction))
             else:
-                out.append(f'  (no_connect (at {fmt(px)} {fmt(py)} 0) '
+                out.append(f'  (no_connect (at {fmt(px)} {fmt(py)}) '
                            f'(uuid "{uid()}"))')
 
     for i, key in enumerate("MKO"):
@@ -663,7 +706,8 @@ def build_preview(path):
     # Signal traces (both layers, copper colour)
     for key in "MKO":
         layers, vias = ROUTES_KB[key]
-        for layer, pts in layers:
+        for entry in layers:
+            pts = entry[1]
             d.line([T(p) for p in pts], fill=(230, 170, 60), width=3)
         for v in vias:
             vx, vy = T(v)
@@ -706,6 +750,46 @@ def build_preview(path):
     img.save(path)
 
 
+def library_footprint(fp_text, name):
+    """Turn an embedded board footprint into a .kicad_mod library
+    footprint: strip placement, uuid on the header, and net
+    assignments; genericise Reference/Value."""
+    lines = fp_text.split("\n")
+    layer = re.search(r'\(layer "([^"]+)"\)', lines[0]).group(1)
+    lines[0] = (f'(footprint "{name}" (version 20240108) '
+                f'(generator "momoko-mko-generator") (layer "{layer}")')
+    out = []
+    for line in lines:
+        line = re.sub(r' \(net \d+ "[^"]*"\)', '', line)
+        line = re.sub(r'\(property "Reference" "[^"]*"',
+                      '(property "Reference" "REF**"', line)
+        line = re.sub(r'\(property "Value" "[^"]*"',
+                      f'(property "Value" "{name}"', line)
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def build_library():
+    """Write momoko.pretty/ + fp-lib-table so KiCad resolves the
+    'momoko' footprint library used by the board/schematic."""
+    lib_dir = os.path.join(OUT_DIR, "momoko.pretty")
+    os.makedirs(lib_dir, exist_ok=True)
+    fps = {
+        "Kailh_socket_MX": switch_footprint("M", "SW1"),
+        "MX_throughhole": switch_footprint("O", "SW3"),
+        "XIAO_RP2040_back": xiao_footprint(),
+    }
+    for name, text in fps.items():
+        with open(os.path.join(lib_dir, name + ".kicad_mod"), "w") as f:
+            f.write(library_footprint(text, name))
+    with open(os.path.join(OUT_DIR, "fp-lib-table"), "w") as f:
+        f.write('(fp_lib_table (version 7)\n'
+                '  (lib (name "momoko") (type "KiCad") '
+                '(uri "${KIPRJMOD}/momoko.pretty") (options "") '
+                '(descr "momoko MKO keyboard footprints"))\n'
+                ')\n')
+
+
 def main():
     with open(os.path.join(OUT_DIR, f"{PROJECT}.kicad_pcb"), "w") as f:
         f.write(build_pcb())
@@ -713,6 +797,7 @@ def main():
         f.write(build_sch())
     with open(os.path.join(OUT_DIR, f"{PROJECT}.kicad_pro"), "w") as f:
         f.write(build_pro())
+    build_library()
     build_preview(os.path.join(OUT_DIR, "preview.png"))
     xs = [p[0] for p in OUTLINE_KB]
     ys = [p[1] for p in OUTLINE_KB]

@@ -144,8 +144,24 @@ def main():
     check(pcb[0] == "kicad_pcb", "PCB parses as S-expression")
     check(sch[0] == "kicad_sch", "schematic parses as S-expression")
 
-    nets = {int(n[1]): n[2] for n in children(pcb, "net")}
-    check(nets.get(1) == "GND", f"net 1 is GND ({nets})")
+    # Net declarations: generator format (net <id> "<name>"), or
+    # KiCad 10 saved format which drops declarations and refers to
+    # nets by name only: (net "<name>").
+    nets = {}
+    for n in children(pcb, "net"):
+        if len(n) >= 3:
+            nets[int(n[1])] = n[2]
+    if nets:
+        check(nets.get(1) == "GND", f"net 1 is GND ({nets})")
+
+    def net_name_of(node):
+        """Net name from a (net ...) clause in either format."""
+        if not node:
+            return None
+        if len(node) >= 3:
+            return node[2]
+        # Generator segments/vias carry only the numeric net id.
+        return nets.get(int(node[1]), node[1]) if node[1].isdigit() else node[1]
 
     # Outline: chain Edge.Cuts gr_lines into a closed polygon.
     edges = []
@@ -252,7 +268,7 @@ def main():
                   f"inside outline")
             want = expected_pad_nets.get(ref, {}).get(pad[1])
             net_node = child(pad, "net")
-            got = net_node[2] if net_node else None
+            got = net_name_of(net_node)
             if want:
                 check(got == want,
                       f"{ref} pad '{pad[1]}' net = {got}, want {want}")
@@ -269,11 +285,10 @@ def main():
     # Segments / vias / zones per net.
     seg_geoms = []  # (a, b, layer, net_name)
     for net_name in ("KEY_M", "KEY_K", "KEY_O"):
-        nid = [k for k, v in nets.items() if v == net_name][0]
         segs = [s for s in children(pcb, "segment")
-                if int(child(s, "net")[1]) == nid]
+                if net_name_of(child(s, "net")) == net_name]
         vias = [v for v in children(pcb, "via")
-                if int(child(v, "net")[1]) == nid]
+                if net_name_of(child(v, "net")) == net_name]
         want_vias = {"KEY_M": 1, "KEY_K": 1, "KEY_O": 0}[net_name]
         check(len(segs) >= 2 and len(vias) == want_vias,
               f"{net_name}: {len(segs)} segments, {len(vias)} via(s) "
@@ -282,19 +297,20 @@ def main():
             st, en = child(s, "start"), child(s, "end")
             seg_geoms.append((((float(st[1]), float(st[2])),
                                (float(en[1]), float(en[2]))),
-                              child(s, "layer")[1], net_name))
+                              child(s, "layer")[1], net_name,
+                              float(child(s, "width")[1]) / 2.0))
     zone_layers = sorted(child(z, "layer")[1] for z in children(pcb, "zone"))
     check(zone_layers == ["B.Cu", "F.Cu"],
           f"GND zones on both layers: {zone_layers}")
 
     # Clearance: segments vs other nets' pads/holes on same layer.
     worst = (1e9, "")
-    for (a, b), layer, net_name in seg_geoms:
+    for (a, b), layer, net_name, half_w in seg_geoms:
         for centre, radius, pad_layers, pad_net, label in pad_geoms:
             if layer not in pad_layers or pad_net == net_name:
                 continue
             clearance = (dist_point_segment(centre, a, b)
-                         - radius - 0.2)  # trace half width
+                         - radius - half_w)
             if clearance < worst[0]:
                 worst = (clearance, f"{net_name} {layer} vs {label}")
     check(worst[0] >= 0.12,
@@ -305,8 +321,8 @@ def main():
     worst = (1e9, "")
     for i in range(len(seg_geoms)):
         for j in range(i + 1, len(seg_geoms)):
-            (a, b), layer_i, net_i = seg_geoms[i]
-            (c, d), layer_j, net_j = seg_geoms[j]
+            (a, b), layer_i, net_i, _ = seg_geoms[i]
+            (c, d), layer_j, net_j, _ = seg_geoms[j]
             if layer_i != layer_j or net_i == net_j:
                 continue
             dist = dist_segment_segment(a, b, c, d)
@@ -318,7 +334,7 @@ def main():
 
     # Segments stay inside outline (sampled every ~0.5 mm).
     inside_ok = True
-    for (a, b), layer, net_name in seg_geoms:
+    for (a, b), layer, net_name, _ in seg_geoms:
         length = math.hypot(b[0] - a[0], b[1] - a[1])
         steps = max(2, int(length / 0.5))
         for s in range(steps + 1):

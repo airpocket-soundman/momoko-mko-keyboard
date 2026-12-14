@@ -27,8 +27,20 @@ rev 2: コントローラ用タブを廃止し、XIAO RP2040 を O キーの下
 - スイッチ: MX互換 ×3。M/K は Kailh MX ホットスワップソケットを
   裏面に実装（スイッチは上面から差す）。O のみスルーホールはんだ付け。
   ダイオードなし、各キー片側GND、もう片側をGPIO直結（内部プルアップ）。
-- 配線: 信号線 0.4mm を表裏に手配線、GNDは両面ベタ（ゾーン）。
-  **KiCadで開いたら `B` キーでゾーンを再充填すること**（ファイル内は未充填）。
+- 配線: 信号線 0.4mm を表裏に手配線、GNDは両面ベタ（ゾーン充填済み）。
+  KEY_K の表層縦配線だけ 0.25mm: XIAO左列パッドとOスイッチの
+  ペグ穴の間を通るため、0.4mmでは銅クリアランス0.2mmと
+  穴クリアランス0.25mmを両立できない。
+- クルトヤード: Oスイッチは ±6.5mm に切り詰め、XIAO側は
+  ヘッダ列2本のストリップのみ。モジュールがキーの下に重なる
+  意図した構造なので、全面クルトヤードだと互いのパッド/穴に
+  対して誤ったキープアウト主張になるため。
+- **DRC検証済み**: 2026-12-14、KiCad 10.0.9（kicad-cli）で
+  `--refill-zones --severity-all` 実行し、違反0・未接続0
+  （`drc-report.txt`）。初回は46件（穴/エッジクリアランス、
+  クルトヤード重なり、シルク、ライブラリ未登録）で、
+  配線・シルク・クルトヤード定義の修正とプロジェクト内
+  フットプリントライブラリ追加で解消した。
 
 ### Oスイッチの実装方式（なぜOだけソケットでないか）
 
@@ -123,14 +135,30 @@ while True:
 
 ## ファイル
 
-- `generate.py` — KiCadファイル生成スクリプト（このVMにKiCadバイナリがないため、
-  S式テキストを計算で生成。フットプリントは .kicad_pcb に埋め込み済みで単体で開ける）
-- `momoko-mko.kicad_pro` / `.kicad_sch` / `.kicad_pcb` — KiCad 8形式
+- `generate.py` — KiCadファイル生成スクリプト（S式テキストを計算で生成。
+  フットプリントは .kicad_pcb に埋め込み済みで単体で開ける）
+- `momoko-mko.kicad_pro` / `.kicad_sch` / `.kicad_pcb` — 生成後に
+  KiCad 10.0.9 でゾーン再充填＋保存したもの（.kicad_pcb）
+- `momoko.pretty/` + `fp-lib-table` — プロジェクト内フットプリント
+  ライブラリ（generate.py が生成）
 - `verify.py` — 生成物の検証（キー座標・純階段型外形・XIAOがOの下に
-  収まること・パッド内包・ネット割り当て・配線クリアランス）
-- `preview.png` — 上面／裏面の2面プレビュー
+  収まること・パッド内包・ネット割り当て・配線クリアランス。
+  生成直後とKiCad保存後の両形式に対応）
+- `preview.png` — 上面／裏面の2面プレビュー（PIL描画）
+- `pcb-3d-top.png` / `pcb-3d-bottom.png` — KiCad 3Dレンダー（表/裏）
+- `pcb-layers.png` — KiCad出力のレイヤ別表示（F.Cu/B.Cu/シルク/マスク/外形）
+- `layers-svg/` — レイヤ別SVG（KiCad出力）
+- `wiring-diagram.png` — KiCad回路図出力
+  （`wiring-diagram-pil-fallback.png` は旧PIL描画版）
+- `gerbers/` + `momoko-mko-gerbers.zip` — JLCPCB発注用ガーバー＋ドリル
+- `drc-report.txt` — KiCad DRCレポート（違反0）
 
-再生成: `python3 generate.py && python3 verify.py`
+再生成: `python3 generate.py && python3 verify.py` の後、KiCadで
+ゾーン再充填＋DRC:
+`kicad-cli pcb drc --refill-zones --save-board --severity-all -o drc-report.txt momoko-mko.kicad_pcb`
+（このVMのKiCad CLI: `~/workspace/tools/kicad/squashfs-root/usr/bin/kicad-cli`、
+AppImageは `~/workspace/tools/kicad/kicad-10.0.9-x86_64.AppImage`。
+squashfs-root が消えていたら `--appimage-extract` で再展開）
 
 ## 寸法の出典と未確認事項
 
@@ -161,5 +189,6 @@ while True:
   ヘッダピンが入らない。ここは特に要確認。
 - XIAO のキャステレーション穴にピンヘッダが通ること自体は一般的な
   使い方だが、穴径の実測はしていない。
-- 生成ファイルは KiCad 実機で開いてDRCを回していない（このVMにKiCadがない）。
-  発注前に KiCad で開き、ゾーン再充填（`B`）とDRC確認をすること。
+- DRCは KiCad 10.0.9 で確認済み（上記）。ただし3Dモデルは
+  フットプリントに紐付けていないので、3Dレンダーは素基板のみ。
+  スイッチ/XIAO実物との干渉は寸法計算ベースの確認にとどまる。
