@@ -232,10 +232,11 @@ LED_PADS_KB = {
 # cutout.
 LED_PAD_SIZE = (1.3, 0.82)
 LED_CUTOUT_HALF = (1.74, 1.54)  # 3.48 x 3.08 mm light hole
-# 100 nF 0603 on B.Cu beside LED VDD; pad 1 (VDD) north, pad 2 south.
+# 100 nF 1206 on B.Cu beside LED VDD; pad 1 (VDD) north, pad 2 south.
+# KiCad HandSolder land pattern (1.33 x 1.80 mm pads).
 CAP_REL_KB = (-4.9, -5.08)
-CAP_PAD_SIZE = (0.85, 0.9)
-CAP_PAD_DY = 0.8
+CAP_PAD_SIZE = (1.8, 1.33)
+CAP_PAD_DY = 1.5625
 # LED supply diode, SOD-123 on B.Cu, north of the K switch centre.
 DIODE_KB = (8.2, 25.0)
 DIODE_PADS_KB = {"K": (-1.65, 0.0), "A": (1.65, 0.0)}
@@ -501,15 +502,15 @@ def led_footprint(key, ref):
 
 
 def cap_footprint(key, ref):
-    """100 nF 0603 LED decoupling cap on B.Cu (optional/DNP ok).
+    """100 nF 1206 LED decoupling cap on B.Cu (optional/DNP ok).
 
     Pad 1 (north, kb +y) = LED_VDD, pad 2 (south) = GND.
     """
     cx, cy = pcb(*cap_centre_kb(key))
     lines = []
-    lines.append(f'  (footprint "momoko:C_0603_back" (layer "B.Cu") '
+    lines.append(f'  (footprint "momoko:C_1206_back" (layer "B.Cu") '
                  f'(uuid "{uid()}") (at {fmt(cx)} {fmt(cy)})')
-    lines.append(f'    (descr "100nF 0603 LED decoupling, back side, '
+    lines.append(f'    (descr "100nF 1206 LED decoupling, back side, '
                  f'optional/DNP ok, pad1 north = LED_VDD")')
     lines.append(f'    (attr smd)')
     lines.append(f'    (property "Reference" "{ref}" (at -2.2 0 0) '
@@ -520,7 +521,7 @@ def cap_footprint(key, ref):
                  f'(layer "B.Fab") (uuid "{uid()}") '
                  f'(effects (font (size 0.8 0.8) (thickness 0.12)) '
                  f'(justify mirror)))')
-    lines.append(f'    (fp_rect (start -0.9 -1.3) (end 0.9 1.3) '
+    lines.append(f'    (fp_rect (start -1.1 -2.45) (end 1.1 2.45) '
                  f'(stroke (width 0.05) (type solid)) (fill none) '
                  f'(layer "B.CrtYd") (uuid "{uid()}"))')
     for num, dy_kb, net_name in (("1", CAP_PAD_DY, "LED_VDD"),
@@ -875,7 +876,7 @@ def build_sch():
                                           label, 1))
         cx_, cy_ = 225.0, 40.0 + i * 30.0
         out.append(sch_instance("momoko:C_100NF", f"C{i+1}", "100nF",
-                                "momoko:C_0603_back", cx_, cy_,
+                                "momoko:C_1206_back", cx_, cy_,
                                 ["1", "2"]))
         out.append(sch_wire_label(cx_ - 7.62 / 2 - 2.54, cy_,
                                   "LED_VDD", -1))
@@ -981,7 +982,7 @@ def build_library():
         "XIAO_RP2040_header_back": xiao_footprint(),
         "MountingHole_M2": mount_hole_footprint("MK"),
         "SK6812MINI-E_reverse": led_footprint("M", "D1"),
-        "C_0603_back": cap_footprint("M", "C1"),
+        "C_1206_back": cap_footprint("M", "C1"),
         "D_SOD-123_back": diode_footprint("D4"),
         **{part[0]: wire_footprint(ref)
            for ref, part in WIRE_PARTS.items()},

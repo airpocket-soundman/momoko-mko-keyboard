@@ -33,6 +33,7 @@ PART_LED_CLOCKWISE = ["VDD", "DIN", "GND", "DOUT"]
 PART_LED_BODY = (3.2, 2.8)
 PART_LED_LEAD_REACH = 5.88 / 2
 PART_M2_HEAD_R = 1.9
+PART_CAP_AREA = (1.8, 4.45)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -256,6 +257,9 @@ def main():
                 for sw in ("SW1", "SW2", "SW3")}
         gaps["XIAO"] = gap_to_box(hx, hy, *footprints["U1"][1:],
                                   *PART_XIAO_BODY)
+        for cap in ("C1", "C2", "C3"):  # 1206 with hand-solder pads
+            gaps[cap] = gap_to_box(hx, hy, *footprints[cap][1:],
+                                   *PART_CAP_AREA)
         near = min(gaps, key=gaps.get)
         check(gaps[near] >= PART_M2_HEAD_R,
               f"{mh} screw head r={PART_M2_HEAD_R} clears {near} "
