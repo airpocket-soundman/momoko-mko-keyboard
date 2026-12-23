@@ -1,24 +1,26 @@
-# Momoko MKO keyboard firmware (CircuitPython, Seeed XIAO RP2040)
+# Momoko MKO keyboard firmware (CircuitPython)
+# Seeed XIAO RP2040 (USB) / XIAO nRF52840, XIAO ESP32S3 (USB + BLE)
 #
-# Wiring (rev 4): each switch connects its pin to GND when pressed.
+# Wiring (rev 4 and rev 5 boards): each switch connects its pin to GND.
 #   M -> D0, K -> D1, O -> D2   (internal pull-ups, pressed = LOW)
 # Optional NeoPixel chain (SK6812MINI-E x3, DNP ok):
 #   D3 -> LED_M -> LED_K -> LED_O, powered from the XIAO 5V pin.
-#   On a key press that key's LED lights with a hue that cycles
-#   on every press; after release it fades out.  If the LEDs are
-#   not populated the NeoPixel writes are harmless, and if the
-#   neopixel library is missing the keyboard still works.
+#   The 5V pin is dead on battery, so the LEDs only run on USB.
 #
-# Install: flash CircuitPython for XIAO RP2040, copy the adafruit_hid
-# and neopixel libraries into CIRCUITPY/lib/, and copy this file to
-# CIRCUITPY/code.py.  (neopixel.mpy is in the Adafruit CircuitPython
-# library bundle; adafruit_pixelbuf, which it depends on, is usually
-# built into the firmware -- copy it too if your build lacks it.)
+# Keys go to USB when a computer is connected there, otherwise to the
+# paired Bluetooth host.  Hold M + O while powering on to forget all
+# pairings (also remove the keyboard on the phone/PC).
+#
+# Install: flash CircuitPython for your XIAO, copy adafruit_hid,
+# neopixel and (for Bluetooth) adafruit_ble into CIRCUITPY/lib/, and
+# copy this file to CIRCUITPY/code.py.  Missing neopixel or
+# adafruit_ble only disables that feature.
 
 import time
 
 import board
 import digitalio
+import supervisor
 import usb_hid
 from adafruit_hid.keyboard import Keyboard
 from adafruit_hid.keycode import Keycode
@@ -28,6 +30,16 @@ try:
 except ImportError:
     neopixel = None
 
+try:
+    import _bleio
+    from adafruit_ble import BLERadio
+    from adafruit_ble.advertising.standard import ProvideServicesAdvertisement
+    from adafruit_ble.services.standard.hid import HIDService
+except ImportError:
+    _bleio = None
+
+BLE_NAME = "MKO keyboard"
+BLE_APPEARANCE_KEYBOARD = 961
 DEBOUNCE_S = 0.005  # a state must be stable this long to count
 LED_COUNT = 3       # M, K, O in chain order
 LED_BRIGHTNESS = 0.3
@@ -128,33 +140,130 @@ def make_pixels():
         return None
 
 
+class UsbLink:
+    """USB HID.  The Keyboard is made on first use: creating it without
+    a USB host would block forever when running from the battery."""
+
+    def __init__(self):
+        self._keyboard = None
+
+    def ready(self):
+        return supervisor.runtime.usb_connected
+
+    def keyboard(self):
+        if self._keyboard is None:
+            self._keyboard = Keyboard(usb_hid.devices)
+        return self._keyboard
+
+
+class BleLink:
+    """Bluetooth LE HID.  Advertises whenever it is wanted and nobody is
+    connected."""
+
+    def __init__(self, forget_pairings=False):
+        if forget_pairings:
+            _bleio.adapter.erase_bonding()
+        self.radio = BLERadio()
+        self.radio.name = BLE_NAME
+        self.hid = HIDService()
+        self.advertisement = ProvideServicesAdvertisement(self.hid)
+        self.advertisement.appearance = BLE_APPEARANCE_KEYBOARD
+        self._keyboard = None
+
+    def ready(self):
+        return self.radio.connected
+
+    def keyboard(self):
+        if self._keyboard is None:
+            self._keyboard = Keyboard(self.hid.devices)
+        return self._keyboard
+
+    def advertise(self, wanted):
+        if wanted and not self.radio.connected:
+            if not self.radio.advertising:
+                self.radio.start_advertising(self.advertisement)
+        elif self.radio.advertising:
+            self.radio.stop_advertising()
+
+
+def make_ble(forget_pairings):
+    """BleLink, or None on boards without Bluetooth (XIAO RP2040)."""
+    if _bleio is None or getattr(_bleio, "adapter", None) is None:
+        return None
+    try:
+        return BleLink(forget_pairings)
+    except Exception as error:  # keep the USB keyboard alive
+        print("Bluetooth disabled:", error)
+        return None
+
+
+class Output:
+    """Sends key events to USB if connected, else to Bluetooth."""
+
+    def __init__(self, usb, ble):
+        self.usb = usb
+        self.ble = ble
+        self.active = None
+
+    def update(self):
+        """Pick the link; release everything on the one being left."""
+        if self.usb.ready():
+            link = self.usb
+        elif self.ble is not None and self.ble.ready():
+            link = self.ble
+        else:
+            link = None
+        if link is not self.active:
+            if self.active is not None and self.active.ready():
+                self._try(self.active, "release_all")
+            self.active = link
+        if self.ble is not None:
+            try:
+                self.ble.advertise(not self.usb.ready())
+            except Exception as error:
+                print("advertising failed:", error)
+
+    def send(self, pressed, keycode):
+        if self.active is not None:
+            self._try(self.active, "press" if pressed else "release", keycode)
+
+    @staticmethod
+    def _try(link, method, *args):
+        # The host can vanish between the ready() check and the report.
+        try:
+            getattr(link.keyboard(), method)(*args)
+        except Exception as error:
+            print("send failed:", error)
+
+
 def main():
-    keyboard = Keyboard(usb_hid.devices)
     keys = [
         Key(board.D0, Keycode.M),
         Key(board.D1, Keycode.K),
         Key(board.D2, Keycode.O),
     ]
+    time.sleep(0.01)  # let the pull-ups settle
+    forget = not keys[0].io.value and not keys[2].io.value
+    output = Output(UsbLink(), make_ble(forget))
     pixels = make_pixels()
     animator = LedAnimator(LED_COUNT)
 
     while True:
         now = time.monotonic()
+        output.update()
         for index, key in enumerate(keys):
             changed = key.update(now)
-            if changed is True:
-                keyboard.press(key.keycode)
-                animator.set_pressed(index, True, now)
-            elif changed is False:
-                keyboard.release(key.keycode)
-                animator.set_pressed(index, False, now)
-        if pixels is not None:
+            if changed is not None:
+                output.send(changed, key.keycode)
+                animator.set_pressed(index, changed, now)
+        # Never drive the data line into unpowered LEDs.
+        if pixels is not None and output.usb.ready():
             colours = animator.update(now)
             if colours is not None:
                 for index, colour in enumerate(colours):
                     pixels[index] = colour
                 pixels.show()
-        time.sleep(0.001)
+        time.sleep(0.001 if output.usb.ready() else 0.005)
 
 
 if __name__ == "__main__":
