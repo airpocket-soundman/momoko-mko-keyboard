@@ -130,21 +130,63 @@ VBATT とされている。実物では必ずテスターで確認する。
 
 ## ファームウェア
 
-`firmware/code.py`（CircuitPython）。3機種共通。
+`firmware/` の PlatformIO プロジェクト。XIAO RP2040 / nRF52840 / ESP32S3 で共通。
 
-- PC と USB でつながっていれば USB へ、そうでなければ Bluetooth
-  （名前は `MKO keyboard`）へキーを送る。
-- **M と O を押しながら電源を入れると**、ペアリング情報を消す。
-  スマホ／PC 側の登録も消してからつなぎ直す。
-- LED は押すたびに色が変わり、離すと約0.6秒で消える。
+- パソコンと USB でつながっていれば USB へ、そうでなければ Bluetooth へ
+  キーを送る（RP2040 は USB のみ）。
+- Bluetooth は3チャンネル（M=1、K=2、O=3）。相手には
+  `MKO keyboard 1`〜`3` と見える。
+- 電池で10分使わないとスリープする。キーを押すと起きる。
 
-入れ方: 使う XIAO 用の CircuitPython を書き込み（nRF52840 は Sense 版と
-共通）、[ライブラリバンドル](https://circuitpython.org/libraries)から
-`adafruit_hid`、`neopixel`、`adafruit_ble` を `CIRCUITPY/lib/` に、
-`firmware/code.py` を `CIRCUITPY/code.py` にコピーする。
-`neopixel` と `adafruit_ble` は無くてもキーボードとしては動く。
+| 操作 | はたらき |
+|---|---|
+| K を2秒長押し → M / K / O | チャンネルを切り替える |
+| M+O を3秒長押し | 今のチャンネルでペアリング。M / K / O で変更、もう一度 M+O でやめる |
+| M+K を3秒長押し（USB のとき） | 設定ページの入った `MKO` ドライブを10分間出す |
+| m-o-m-o-k-o と打つ（USB のとき） | 花が咲いて散るように光る |
 
-動作確認は模擬環境のみで、実機では未確認。省電力のスリープは未実装。
+キーの LED は USB のときだけ光る。電池のときは XIAO 上の LED が、
+光る回数でチャンネルの番号を知らせる。
+
+### 設定ページ
+
+`MKO` ドライブの `settings.html` を、パソコンの Chrome か Edge で開いて
+「キーボードに接続」を押す。光り方14種類と色、明るさ、キーの文字、
+Bluetooth の登録などを変えられる。ページはどこにコピーしても使える。
+通信の内容は [firmware/API.md](firmware/API.md)。
+
+### 書き込み
+
+`firmware/release/` にビルド済みのファイルがある。
+
+- **nRF52840** (`mko-nrf52840.uf2`): USB でつなぎ、リセットボタンを素早く2回
+  押す。出てきた `XIAO-` で始まるドライブにファイルをコピーする。
+- **RP2040** (`mko-rp2040.uf2`): BOOT ボタンを押しながら USB につなぐ。
+  出てきた `RPI-RP2` ドライブにファイルをコピーする。
+- **ESP32S3** (`mko-esp32s3.bin`): BOOT ボタンを押しながら USB につなぐ。
+  Chrome か Edge で [esptool-js](https://espressif.github.io/esptool-js/) を開き、
+  アドレス `0x0` に書き込む。終わったら USB を挿し直す。
+  保存した設定と Bluetooth の登録は消える。
+
+BOOT とリセットのボタンは XIAO 本体の部品面にある。
+
+自分でビルドするときは [PlatformIO](https://platformio.org/) を入れ、`firmware/` で
+次を実行する。
+
+```
+pio run                          # 3機種すべて
+python tools/release.py          # release/ を作り直す
+pio run -e esp32s3 -t upload     # 直接書き込む
+```
+
+`settings/settings.html` の光り方の計算を変えたら `node tools/golden.mjs` を
+実行する。ファームウェアと計算が違うと、ビルドがエラーになる。
+
+**確認できている範囲**: 3機種ともビルドまで。光り方や操作の判定は、
+ESP32S3 と RP2040 のビルド時に自動テストしている（nRF52840 も同じコード）。
+実機ではどれも未確認。
+
+`firmware/code.py` は、以前の CircuitPython 版（チャンネルと設定ページなし）。
 
 ## 基板の寸法
 

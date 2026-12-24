@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MKO キーボード設定</title>
+<style>
+:root{--ink:#1d2330;--soft:#5d6679;--line:#d9dee8;--page:#eef1f6;--card:#fff;--act:#3451d1;--act-ink:#fff;--warn:#a8321f;--ok:#1c7a4a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.6 "BIZ UDPGothic","Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:20px 16px 96px}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:16px}
+h1{font-size:1.25rem;margin:0;flex:1 1 auto}
+h2{font-size:1.05rem;margin:0 0 12px}
+button,input,select{font:inherit;color:inherit}
+button{min-height:40px;padding:6px 16px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--act)}
+button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--act);border-color:var(--act);color:var(--act-ink)}
+:focus-visible{outline:3px solid #8ea2ff;outline-offset:2px}
+.state{font-size:.9rem;color:var(--soft)}
+.state.on{color:var(--ok)}
+.layout{display:grid;gap:16px;grid-template-columns:minmax(280px,380px) minmax(0,1fr);align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.stage{background:#12151d;border-color:#12151d;color:#e6e9f2;position:sticky;top:12px}
+.stage p{margin:10px 0 0;font-size:.85rem;color:#a4acbf}
+.board{display:block;width:100%;max-height:44vh;touch-action:manipulation}
+.board g{cursor:pointer}
+.stack{display:grid;gap:16px;min-width:0}
+.kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.kinds button{text-align:left;padding:8px 12px;line-height:1.35}
+.kinds small{display:block;color:var(--soft);font-size:.78rem}
+.kinds button[aria-pressed=true]{border-color:var(--act);box-shadow:inset 0 0 0 1px var(--act);background:#f2f4ff}
+.row{display:grid;grid-template-columns:9.5em minmax(0,1fr) 5em;gap:4px 12px;align-items:center;padding:8px 0}
+.row output{text-align:right;font-variant-numeric:tabular-nums}
+.row input[type=range]{width:100%;accent-color:var(--act)}
+.row small{grid-column:2/-1;color:var(--soft)}
+.colours{display:flex;flex-wrap:wrap;gap:16px}
+.colours label{display:flex;align-items:center;gap:8px;font-weight:700}
+input[type=color]{width:56px;height:40px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.check{display:flex;gap:10px;align-items:center;padding:8px 0}
+.check input{width:20px;height:20px;accent-color:var(--act)}
+.pad{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+fieldset{border:1px solid var(--line);border-radius:8px;margin:0;padding:8px 12px}
+select,input[type=text]{width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;background:var(--card)}
+.mods{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:.88rem}
+.channel{display:grid;grid-template-columns:3.2em minmax(0,1fr) auto;gap:8px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.channel:first-of-type{border-top:0}
+.channel b{font-size:1.05rem}
+.channel .acts{display:flex;flex-wrap:wrap;gap:6px}
+.channel small{grid-column:2/-1;color:var(--soft)}
+.channel.now small{color:var(--ok)}
+.bar{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line)}
+.bar div{max-width:1040px;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#message{flex:1 1 200px;font-size:.92rem}
+#message.bad{color:var(--warn)}
+.files{display:flex;flex-wrap:wrap;gap:8px}
+[hidden]{display:none!important}
+@media(max-width:760px){.layout{grid-template-columns:minmax(0,1fr)}.stage{position:static}.row{grid-template-columns:minmax(0,1fr) 5em}.row label{grid-column:1/-1}.row small{grid-column:1/-1}.channel{grid-template-columns:3.2em minmax(0,1fr)}.channel .acts{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>MKO キーボード設定</h1>
+  <span class="state" id="state" role="status">つながっていません（お試し中）</span>
+  <button class="main" id="connect">キーボードに接続</button>
+</header>
+<div class="layout">
+  <section class="card stage" aria-label="光り方の見本">
+    <svg class="board" id="board" viewBox="0 0 330 330" role="group" aria-label="M、K、O のキー"></svg>
+    <p>キーを押すか、この画面で M・K・O を打つと試せます。</p>
+  </section>
+  <div class="stack">
+    <section class="card">
+      <h2>光り方</h2>
+      <div class="kinds" id="kinds"></div>
+      <div class="pad" id="look"></div>
+    </section>
+    <section class="card">
+      <h2>全体の明るさ</h2>
+      <div class="row"><label for="maxBrightness">最大の明るさ</label><input type="range" id="maxBrightness" min="5" max="100" step="5"><output id="maxBrightnessOut"></output>
+      <small>それぞれの光り方の「明るさ 100%」が、この明るさになります。</small></div>
+    </section>
+    <section class="card">
+      <h2>「momoko」と打ったとき</h2>
+      <div class="files"><select id="party" aria-label="「momoko」と打ったときの光り方">
+        <option value="1">花が咲いて散る（ピンクに開き、1つずつ消える）</option>
+        <option value="2">にじいろに光る</option>
+        <option value="0">何もしない</option>
+      </select><button id="tryParty">見本を見る</button></div>
+      <p class="state">どの光り方を選んでいても動きます。「おやすみ」にすると、momoko と打ったときだけ光ります。</p>
+    </section>
+    <section class="card">
+      <h2>キーの文字</h2>
+      <div class="keys" id="keys"></div>
+    </section>
+    <section class="card" id="bluetooth">
+      <h2>Bluetooth</h2>
+      <p class="state" id="bleNote"></p>
+      <div id="channels"></div>
+      <div class="pad">
+        <div class="row"><label for="selectHold">チャンネル変更（K 長押し）</label><input type="range" id="selectHold" min="1000" max="10000" step="500"><output id="selectHoldOut"></output></div>
+        <div class="row"><label for="pairHold">ペアリング（M+O 長押し）</label><input type="range" id="pairHold" min="1000" max="10000" step="500"><output id="pairHoldOut"></output></div>
+        <div class="row"><label for="sleepMin">スリープまで</label><input type="range" id="sleepMin" min="1" max="60" step="1"><output id="sleepMinOut"></output></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>控えと初期化</h2>
+      <div class="files">
+        <button id="export">ファイルに書き出す</button>
+        <button id="import">ファイルから読み込む</button>
+        <button id="defaults">すべて初期設定にする</button>
+        <input type="file" id="file" accept=".json,application/json" hidden>
+      </div>
+    </section>
+  </div>
+</div>
+</main>
+<div class="bar"><div>
+  <span id="message" role="status">接続しなくても、光り方を試せます。</span>
+  <button id="revert" disabled>保存した設定に戻す</button>
+  <button class="main" id="save" disabled>キーボードに保存</button>
+</div></div>
+
+<script id="engine">
+// Mirror of src/lights.h; tools/golden.mjs checks that both agree.
+const KIND = {Touch:0, Solid:1, Breathe:2, Rainbow:3, Drift:4, Soak:5, Flash:6, All:7, Paint:8, Ripple:9, Echo:10, Firefly:11, Festival:12, Off:13};
+const PARTY = {None:0, Bloom:1, Rainbow:2};
+const LIMIT = 200, HUE_STEP = 33;
+const div = (a, b) => Math.floor(a / b);
+const NIGHT = [0,0,0], WHITE = [255,255,255];
+const P = '#ff3c78', S = '#2896ff', L = '#ffbe14';
+const look = (colours, cycle, brightness, fade, period) => ({colours, cycle, brightness, fade, period});
+const defaultSettings = () => ({
+  kind: 0, maxBrightness: 60, party: 1,
+  keys: [{usage:16,mod:0},{usage:14,mod:0},{usage:18,mod:0}],
+  names: ['','',''], selectHold: 2000, pairHold: 3000, sleepMin: 10,
+  looks: [
+    look([P,S,L], true, 60, 600, 4000), look([P,S,L], false, 40, 500, 4000),
+    look([P,S,L], false, 50, 600, 4500), look([P,S,L], false, 50, 400, 5000),
+    look([P,S,L], false, 50, 400, 12000), look([P,S,L], false, 70, 1200, 4000),
+    look([P,S,L], false, 80, 300, 4000), look([P,S,L], true, 60, 800, 4000),
+    look([P,S,L], true, 50, 400, 4000), look([P,S,L], true, 70, 700, 4000),
+    look([P,S,L], true, 80, 1000, 4000),
+    look(['#5aff28','#96ff28','#5aff28'], false, 45, 900, 5000),
+    look(['#ff140a','#ff8c00','#9628ff'], false, 60, 500, 2400),
+    look(['#000000','#000000','#000000'], false, 0, 600, 4000)],
+});
+const rgb = hex => [1,3,5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const scale = (c, level) => c.map(v => div(v * level, 255));
+const mix = (a, b, level) => a.map((v, i) => div(v * (255 - level) + b[i] * level, 255));
+function hueToRgb(hue, level) {
+  const x = hue * 6, up = div((x & 255) * level, 255), down = level - up;
+  return [[level,up,0],[down,level,0],[0,level,up],[0,down,level],[up,0,level],[level,0,down]][x >> 8];
+}
+const ownPress = kind => kind === KIND.Touch || (kind >= KIND.Soak && kind <= KIND.Echo);
+const rainbow = (key, t, period) => hueToRgb((div(t % period * 256, period) + key * 40) & 255, 255);
+function wave(t, period) {
+  const x = div(t % period * 510, period), up = x <= 255 ? x : 510 - x;
+  return div(up * up, 255);
+}
+function idleColour(kind, l, key, t) {
+  const own = k => rgb(l.colours[k]);
+  switch (kind) {
+    case KIND.Solid: return own(key);
+    case KIND.Breathe: return scale(own(key), wave(t, l.period));
+    case KIND.Rainbow: return rainbow(key, t, l.period);
+    case KIND.Drift: return rainbow(0, t, l.period);
+    case KIND.Firefly: {
+      const pos = (t + div(l.period * (3 - [0,2,1][key]), 3)) % l.period, half = div(l.period, 2);
+      return pos < half ? scale(own(key), wave(pos, half)) : NIGHT;
+    }
+    case KIND.Festival: return own((key + div(t % l.period * 3, l.period)) % 3);
+    default: return NIGHT;
+  }
+}
+const partyLength = p => p === PARTY.Bloom ? 2400 + 1100 * 2 + 1800 : 2500;
+function bloom(key, t) {
+  const openAt = key * 200, fallAt = 2400 + (2 - key) * 1100;
+  const v = t < openAt ? 0 : t < openAt + 1200 ? div(255 * (t - openAt), 1200)
+    : t >= fallAt + 1800 ? 0 : t >= fallAt ? div(255 * (fallAt + 1800 - t), 1800) : 255;
+  return scale([255,70,130], div(v * v, 255));
+}
+class Lights {
+  constructor() {
+    Object.assign(this, {pressed:0, painted:0, hue:[0,85,170], colour:[NIGHT,NIGHT,NIGHT], out:[NIGHT,NIGHT,NIGHT],
+      hit:[0,0,0], released:[0,0,0], active:[false,false,false], typed:'', party:false, partySince:0,
+      partyKind:1, nextKind:1, max:60});
+  }
+  update(kind, l, pressed, now) {
+    const own = ownPress(kind);
+    if (kind !== KIND.Paint) this.painted = 0;
+    for (let i = 0; i < 3; i++) {
+      const bit = 1 << i;
+      if (pressed & bit & ~this.pressed) {
+        this.hue[i] = (this.hue[i] + HUE_STEP) & 255;
+        this.colour[i] = !own ? WHITE : l.cycle || kind === KIND.Paint ? hueToRgb(this.hue[i], 255) : rgb(l.colours[i]);
+        if (kind === KIND.Paint) this.painted |= bit;
+        this.hit[i] = now;
+        this.active[i] = true;
+        this.typed = (this.typed + i).slice(-6);
+        if (this.typed === '020212') { this.partyKind = this.nextKind; this.party = this.partyKind !== PARTY.None; this.partySince = now; }
+      }
+      if (pressed & bit) this.released[i] = now;
+    }
+    this.pressed = pressed;
+    if (this.party && now - this.partySince >= partyLength(this.partyKind)) this.party = false;
+    this.out = [0,1,2].map(i => this.render(kind, l, i, now));
+  }
+  level(l, from, t) { return !this.active[from] || t >= l.fade ? 0 : div(255 * (l.fade - t), l.fade); }
+  render(kind, l, key, now) {
+    let brightness = l.brightness, c = idleColour(kind, l, key, now);
+    const sinceHit = now - this.hit[key];
+    if (kind === KIND.Soak) {
+      const rise = div(l.fade, 2), held = this.released[key] - this.hit[key];
+      const v = !this.active[key] ? 0 : sinceHit < rise ? div(255 * sinceHit, rise) : this.level(l, key, sinceHit - Math.max(held, rise));
+      c = scale(this.colour[key], div(v * v, 255));
+    } else if (kind === KIND.Flash) {
+      const v = this.level(l, key, sinceHit);
+      c = scale(mix(this.colour[key], WHITE, v), v);
+    } else if (kind === KIND.All) {
+      for (let from = 0; from < 3; from++) c = mix(c, this.colour[from], this.level(l, from, now - this.released[from]));
+    } else if (kind === KIND.Paint) {
+      c = this.painted >> key & 1 ? this.colour[key] : rgb(l.colours[key]);
+    } else if (kind === KIND.Echo) {
+      for (let from = 0; from < 3; from++) {
+        [Math.abs(from - key), from + key + 1, 5 - from - key].forEach((path, i) => {
+          const delay = div(path * l.fade, 4), since = now - this.hit[from];
+          if (since < delay) return;
+          const v = this.level(l, from, 2 * (since - delay));
+          c = mix(c, this.colour[from], i ? div(v * 6, 10) : v);
+        });
+      }
+    } else if (kind === KIND.Ripple) {
+      for (let from = 0; from < 3; from++) {
+        const distance = Math.abs(from - key);
+        const since = now - (distance ? this.hit[from] : this.released[from]);
+        const delay = div(distance * l.fade, 4);
+        if (since >= delay) c = mix(c, this.colour[from], this.level(l, from, since - delay));
+      }
+    } else if (kind !== KIND.Off) {
+      c = mix(c, this.colour[key], this.level(l, key, now - this.released[key]));
+    }
+    if (this.party) {
+      const t = now - this.partySince;
+      c = this.partyKind === PARTY.Bloom ? bloom(key, t) : rainbow(key, t, 800);
+      brightness = Math.max(brightness, 40);
+    }
+    return scale(c, div(LIMIT * this.max * brightness, 10000));
+  }
+}
+</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const NAMES = ['M','K','O'];
+const PAGE_VERSION = '1.0.0', API = 1;
+const KINDS = [
+  ['タッチカラー', '押したキーが光って消える', {colours:1, cycle:1, fade:1}],
+  ['いつもの色', 'ずっと同じ色で光る', {colours:1, fade:1}],
+  ['しんこきゅう', 'ゆっくり明るく、暗く', {colours:1, fade:1, period:1}],
+  ['にじいろ', '虹がキーを流れていく', {fade:1, period:1}],
+  ['いろめぐり', '3つ一緒に色が変わる', {fade:1, period:1}],
+  ['じわっと', '押すとゆっくり明るくなる', {colours:1, cycle:1, fade:1}],
+  ['フラッシュ', '押した瞬間だけ強く光る', {colours:1, cycle:1, fade:1}],
+  ['みんなで光る', '1つ押すと3つとも光る', {colours:1, cycle:1, fade:1}],
+  ['いろがわり', '打つたびに色が変わって残る', {}],
+  ['なみもん', '押すと隣へ広がる', {colours:1, cycle:1, fade:1}],
+  ['はねかえる波', '端まで届いて戻ってくる', {colours:1, cycle:1, fade:1}],
+  ['ほたる', '順番にふわっと光る', {colours:1, fade:1, period:1}],
+  ['おまつり', '3つの色が入れかわる', {colours:1, fade:1, period:1}],
+  ['おやすみ', '光らない', {}],
+];
+let settings = defaultSettings();
+let status = null;       // Bluetooth state from the keyboard
+let device = null;       // {port, writer, ...} while connected
+let dirty = false;
+
+function say(text, bad = false) {
+  $('message').textContent = text;
+  $('message').classList.toggle('bad', bad);
+}
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+// ------------------------------------------------------------ USB serial
+// One JSON object per line both ways, see firmware/API.md.
+async function connect() {
+  if (device) return disconnect();
+  if (!('serial' in navigator)) {
+    say('このブラウザではつながりません。パソコンの Chrome か Edge で開いてください。', true);
+    return;
+  }
+  let port;
+  try {
+    port = await navigator.serial.requestPort({filters: [{usbVendorId: 0x2886}, {usbVendorId: 0x2e8a}, {usbVendorId: 0x303a}]});
+  } catch { return; }    // the chooser was closed
+  try {
+    await port.open({baudRate: 115200});
+  } catch {
+    say('開けませんでした。ほかのソフトや別の画面で使っていないか確かめてください。', true);
+    return;
+  }
+  const d = device = {port, writer: port.writable.getWriter(), waiting: new Map(), nextId: 1, queue: Promise.resolve()};
+  d.reading = readLoop(d);
+  try {
+    const hello = await call('hello');
+    if (hello.device !== 'mko') throw new Error();
+    if (hello.api !== API) {
+      await disconnect();
+      say('この設定ページは版が違います。M+K を3秒長押しして、MKO ドライブの settings.html を開いてください。', true);
+      return;
+    }
+    d.info = hello;
+    settings = (await call('get')).settings;
+    setDirty(false);
+    if (hello.ble) await refreshStatus();
+    d.timer = setInterval(() => hello.ble && refreshStatus().catch(() => {}), 1000);
+    showAll();
+    say(hello.firmware === PAGE_VERSION ? '接続しました。変えるとすぐキーボードに反映されます。'
+      : '接続しました。キーボードの版（' + hello.firmware + '）とこのページの版（' + PAGE_VERSION + '）が違います。');
+  } catch {
+    await disconnect();
+    say('MKO キーボードから返事がありません。別の機器を選んでいないか確かめてください。', true);
+  }
+}
+async function disconnect() {
+  const d = device;
+  if (!d) return;
+  device = null;
+  status = null;
+  clearInterval(d.timer);
+  for (const w of d.waiting.values()) w.reject(new Error('切断されました'));
+  try { await d.reader?.cancel(); await d.reading; d.writer.releaseLock(); await d.port.close(); } catch {}
+  setDirty(false);
+  showAll();
+  say('接続を切りました。');
+}
+async function readLoop(d) {
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    d.reader = d.port.readable.getReader();
+    for (;;) {
+      const {value, done} = await d.reader.read();
+      if (done) break;
+      text += decoder.decode(value, {stream: true});
+      const lines = text.split('\n');
+      text = lines.pop();
+      for (const line of lines) receive(d, line);
+    }
+  } catch {
+    if (device === d) setTimeout(disconnect);   // unplugged
+  } finally {
+    d.reader?.releaseLock();
+  }
+}
+function receive(d, line) {
+  let m;
+  try { m = JSON.parse(line); } catch { return; }
+  if (m.event === 'paired') {
+    say('チャンネル ' + (m.channel + 1) + ' に登録できました。');
+    refreshStatus().catch(() => {});
+    return;
+  }
+  const w = d.waiting.get(m.id);
+  if (!w) return;
+  d.waiting.delete(m.id);
+  clearTimeout(w.timer);
+  m.ok ? w.resolve(m) : w.reject(new Error(m.error));
+}
+function call(cmd, args = {}) {      // one at a time, in order
+  const d = device;
+  if (!d) return Promise.reject(new Error('つながっていません'));
+  const result = d.queue.then(() => new Promise((resolve, reject) => {
+    if (device !== d) return reject(new Error('つながっていません'));
+    const id = d.nextId++;
+    const timer = setTimeout(() => { d.waiting.delete(id); reject(new Error('返事がありません')); }, 2000);
+    d.waiting.set(id, {resolve, reject, timer});
+    d.writer.write(new TextEncoder().encode(JSON.stringify({id, cmd, ...args}) + '\n')).catch(reject);
+  }));
+  d.queue = result.catch(() => {});
+  return result;
+}
+async function refreshStatus() {
+  const next = (await call('status')).status;
+  if (JSON.stringify(next) === JSON.stringify(status)) return;
+  status = next;
+  showChannels();
+}
+
+// ------------------------------------------------------------ changes
+// Dragging a slider changes values faster than they need to be sent.
+let pending = null;
+function change(part) {
+  setDirty(true);
+  if (!device) return;
+  if (pending) return void merge(pending, part);
+  pending = part;
+  setTimeout(async () => {
+    const send = pending;
+    pending = null;
+    try { await call('set', {settings: send}); } catch (e) { say('反映できませんでした：' + e.message, true); }
+  }, 40);
+}
+function merge(a, b) {
+  for (const k in b) {
+    if (Array.isArray(b[k]) && Array.isArray(a[k]) && k !== 'colours') {
+      b[k].forEach((v, i) => { if (v !== null) a[k][i] = a[k][i] && typeof v === 'object' ? merge(a[k][i], v) : v; });
+    } else a[k] = b[k];
+  }
+  return a;
+}
+const only = (i, n, value) => Array.from({length: n}, (_, k) => k === i ? value : null);
+function setDirty(on) {
+  dirty = on;
+  $('save').disabled = $('revert').disabled = !(on && device);
+}
+function changeLook(part) {
+  Object.assign(settings.looks[settings.kind], part);
+  change({looks: only(settings.kind, KINDS.length, part)});
+}
+
+// ------------------------------------------------------------ controls
+function slider(label, min, max, step, value, unit, onInput) {
+  const id = 'look-' + label;
+  const out = el('output', {textContent: unit(value)});
+  const input = el('input', {type: 'range', id, min, max, step});
+  input.value = value;
+  input.oninput = () => { out.textContent = unit(+input.value); onInput(+input.value); };
+  return el('div', {className: 'row'}, el('label', {htmlFor: id, textContent: label}), input, out);
+}
+const percent = v => v + '%', seconds = v => (v / 1000).toFixed(1) + ' 秒', minutes = v => v + ' 分';
+
+function showKinds() {
+  $('kinds').replaceChildren(...KINDS.map(([name, about], i) => {
+    const b = el('button', {}, name, el('small', {textContent: about}));
+    b.setAttribute('aria-pressed', i === settings.kind);
+    b.onclick = () => {
+      settings.kind = i;
+      change({kind: i});
+      [...$('kinds').children].forEach((c, k) => c.setAttribute('aria-pressed', k === i));
+      showLook();
+    };
+    return b;
+  }));
+}
+function showLook() {
+  const l = settings.looks[settings.kind], has = KINDS[settings.kind][2], parts = [];
+  if (has.cycle) {
+    const box = el('input', {type: 'checkbox', checked: l.cycle});
+    box.onchange = () => { changeLook({cycle: box.checked}); showLook(); };
+    parts.push(el('label', {className: 'check'}, box, '打つたびに色を変える'));
+  }
+  if (has.colours && !(has.cycle && l.cycle)) {
+    parts.push(el('div', {className: 'colours'}, ...NAMES.map((name, i) => {
+      const input = el('input', {type: 'color', value: l.colours[i]});
+      input.oninput = () => { const colours = [...settings.looks[settings.kind].colours]; colours[i] = input.value; changeLook({colours}); };
+      return el('label', {}, name, input);
+    })));
+  }
+  if (settings.kind !== KIND.Off) parts.push(slider('明るさ', 5, 100, 5, l.brightness, percent, v => changeLook({brightness: v})));
+  if (has.period) parts.push(slider('ひとまわり', 2000, 20000, 200, l.period, seconds, v => changeLook({period: v})));
+  if (has.fade) parts.push(slider('押した光が残る時間', 100, 3000, 100, l.fade, seconds, v => changeLook({fade: v})));
+  if (settings.kind === KIND.Off) parts.push(el('p', {className: 'state', textContent: 'キーを押しても光りません。'}));
+  else {
+    const reset = el('button', {textContent: 'この光り方を元に戻す'});
+    reset.onclick = () => { changeLook(defaultSettings().looks[settings.kind]); showLook(); };
+    parts.push(reset);
+  }
+  $('look').replaceChildren(...parts);
+}
+
+const USAGES = [];
+for (let i = 0; i < 26; i++) USAGES.push([4 + i, String.fromCharCode(65 + i)]);
+for (let i = 0; i < 10; i++) USAGES.push([30 + i, String((i + 1) % 10)]);
+USAGES.push([40,'Enter'],[41,'Esc'],[42,'Backspace'],[43,'Tab'],[44,'スペース'],[76,'Delete'],[74,'Home'],[77,'End'],[75,'Page Up'],[78,'Page Down'],[82,'↑'],[81,'↓'],[80,'←'],[79,'→']);
+for (let i = 0; i < 12; i++) USAGES.push([58 + i, 'F' + (i + 1)]);
+const MODS = [[1,'Ctrl'],[2,'Shift'],[4,'Alt'],[8,'Win / ⌘']];
+function showKeys() {
+  $('keys').replaceChildren(...settings.keys.map((key, i) => {
+    const update = part => { Object.assign(settings.keys[i], part); change({keys: only(i, 3, part)}); drawLabels(); };
+    const select = el('select', {}, ...USAGES.map(([v, text]) => el('option', {value: v, textContent: text})));
+    if (!USAGES.some(u => u[0] === key.usage)) select.append(el('option', {value: key.usage, textContent: 'コード ' + key.usage}));
+    select.value = key.usage;
+    select.setAttribute('aria-label', NAMES[i] + ' キーで打つ文字');
+    select.onchange = () => update({usage: +select.value});
+    const mods = MODS.map(([bit, name]) => {
+      const box = el('input', {type: 'checkbox', checked: !!(settings.keys[i].mod & bit)});
+      box.onchange = () => update({mod: box.checked ? settings.keys[i].mod | bit : settings.keys[i].mod & ~bit});
+      return el('label', {}, box, ' ' + name);
+    });
+    return el('fieldset', {}, el('legend', {textContent: NAMES[i] + ' の場所のキー'}), select, el('div', {className: 'mods'}, ...mods));
+  }));
+}
+
+function showChannels() {
+  const live = !!(device && status), noBle = device?.info && !device.info.ble;
+  $('bluetooth').hidden = !!noBle;
+  $('bleNote').textContent = live ? 'USB でつないでいる間、文字は USB 側に入ります。Bluetooth で使うときは USB を抜いてください。'
+    : '切り替えとペアリングは、キーボードに接続すると使えます。';
+  if ($('channels').contains(document.activeElement) && document.activeElement.type === 'text') return;
+  $('channels').replaceChildren(...NAMES.map((key, i) => {
+    const paired = live && status.paired[i], now = live && status.channel === i, pairing = live && status.pairing === i;
+    const name = el('input', {type: 'text', maxLength: 10, value: settings.names[i], placeholder: '名前（例：ももこのスマホ）'});
+    name.setAttribute('aria-label', 'チャンネル ' + (i + 1) + ' の名前');
+    name.onchange = () => { settings.names[i] = name.value; change({names: only(i, 3, name.value)}); };
+    const act = (text, cmd, enabled, before) => {
+      const b = el('button', {textContent: text, disabled: !enabled});
+      b.onclick = async () => {
+        if (before && !before()) return;
+        try { await call(cmd, {channel: i}); await refreshStatus(); } catch (e) { say('できませんでした：' + e.message, true); }
+      };
+      return b;
+    };
+    const buttons = pairing ? [act('やめる', 'cancelPair', true)] : [
+      act('使う', 'select', live && !now),
+      act('ペアリング', 'pair', live, () => { say('スマホやパソコンの Bluetooth 画面で「MKO keyboard ' + (i + 1) + '」を選んでください。'); return true; }),
+      act('登録を消す', 'forget', paired, () => confirm('チャンネル ' + (i + 1) + ' の登録を消しますか？\n相手側の登録も、あとで消してください。')),
+    ];
+    const note = !live ? '' : pairing ? '待ち受け中…「MKO keyboard ' + (i + 1) + '」を選んでください'
+      : (now ? '使用中' + (status.connected ? '・つながっています' : '') + '／' : '') + (paired ? '登録済み' : '空き');
+    return el('div', {className: 'channel' + (now ? ' now' : '')}, el('b', {textContent: (i + 1) + '（' + key + '）'}), name,
+      el('div', {className: 'acts'}, ...buttons), el('small', {textContent: note}));
+  }));
+}
+
+for (const [id, unit] of [['maxBrightness', percent], ['selectHold', seconds], ['pairHold', seconds], ['sleepMin', minutes]]) {
+  $(id).oninput = () => { settings[id] = +$(id).value; $(id + 'Out').textContent = unit(settings[id]); change({[id]: settings[id]}); };
+  $(id).show = () => { $(id).value = settings[id]; $(id + 'Out').textContent = unit(settings[id]); };
+}
+$('party').onchange = () => { settings.party = +$('party').value; change({party: settings.party}); };
+$('tryParty').onclick = () => { lights.partyKind = settings.party; lights.party = settings.party !== PARTY.None; lights.partySince = clock(); };
+
+function showAll() {
+  const on = !!device?.info;
+  $('state').textContent = on ? device.info.board + ' に接続中' : 'つながっていません（お試し中）';
+  $('state').classList.toggle('on', on);
+  $('connect').textContent = on ? '切断' : 'キーボードに接続';
+  $('party').value = settings.party;
+  for (const id of ['maxBrightness', 'selectHold', 'pairHold', 'sleepMin']) $(id).show();
+  showKinds(); showLook(); showKeys(); showChannels(); drawLabels();
+}
+
+$('connect').onclick = connect;
+$('save').onclick = async () => {
+  try {
+    await new Promise(r => setTimeout(r, 60));     // let the last change go first
+    await call('save'); setDirty(false); say('キーボードに保存しました。');
+  } catch (e) { say('保存できませんでした：' + e.message, true); }
+};
+$('revert').onclick = async () => {
+  try {
+    await call('revert'); settings = (await call('get')).settings; setDirty(false); showAll(); say('保存した設定に戻しました。');
+  } catch (e) { say('戻せませんでした：' + e.message, true); }
+};
+$('defaults').onclick = () => {
+  if (!confirm('光り方とキーの設定を、すべて初期設定にしますか？\nBluetooth の登録は消えません。')) return;
+  applyAll(defaultSettings());
+  say(device ? '初期設定にしました。残すには「キーボードに保存」を押してください。' : '初期設定にしました。');
+};
+// The whole of the settings is longer than one command may be.
+function applyAll(s) {
+  settings = s;
+  setDirty(true);
+  showAll();
+  if (!device) return;
+  const {looks, ...rest} = s;
+  const failed = e => say('反映できませんでした：' + e.message, true);
+  call('set', {settings: rest}).catch(failed);
+  looks.forEach((l, i) => call('set', {settings: {looks: only(i, looks.length, l)}}).catch(failed));
+}
+$('export').onclick = () => {
+  const {names, ...rest} = settings;
+  const url = URL.createObjectURL(new Blob([JSON.stringify({mko: API, settings: rest}, null, 2)], {type: 'application/json'}));
+  el('a', {href: url, download: 'mko-settings.json'}).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('import').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  $('file').value = '';
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    applyAll(checked(data));
+    say(device ? '読み込みました。残すには「キーボードに保存」を押してください。' : '読み込みました。');
+  } catch { say('このファイルは読み込めませんでした。', true); }
+};
+function checked(data) {                 // same limits as the firmware
+  if (data.mko !== API) throw new Error();
+  const s = defaultSettings(), from = data.settings;
+  const num = (v, lo, hi, old) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : old;
+  s.kind = num(from.kind, 0, KINDS.length - 1, s.kind);
+  s.maxBrightness = num(from.maxBrightness, 5, 100, s.maxBrightness);
+  s.party = num(from.party, 0, 2, s.party);
+  s.selectHold = num(from.selectHold, 1000, 10000, s.selectHold);
+  s.pairHold = num(from.pairHold, 1000, 10000, s.pairHold);
+  s.sleepMin = num(from.sleepMin, 1, 120, s.sleepMin);
+  s.names = settings.names;
+  s.keys.forEach((k, i) => { k.usage = num(from.keys?.[i]?.usage, 4, 101, k.usage); k.mod = num(from.keys?.[i]?.mod, 0, 255, k.mod); });
+  s.looks.forEach((l, i) => {
+    const f = from.looks?.[i] ?? {};
+    if (Array.isArray(f.colours) && f.colours.length === 3 && f.colours.every(c => /^#[0-9a-f]{6}$/i.test(c))) l.colours = f.colours.map(c => c.toLowerCase());
+    l.cycle = !!(f.cycle ?? l.cycle);
+    l.brightness = num(f.brightness, 0, 100, l.brightness);
+    l.fade = num(f.fade, 100, 5000, l.fade);
+    l.period = num(f.period, 2000, 20000, l.period);
+  });
+  return s;
+}
+
+// ------------------------------------------------------------ preview
+const lights = new Lights();
+const clock = () => Math.floor(performance.now()) + 10000;
+let held = 0;
+const caps = [];
+// Key positions of the real board: M bottom left, K half a key to the
+// right, O another three quarters; seen from the front O is on top.
+const PLACES = [[10, 226], [58, 130], [130, 34]];
+(function drawBoard() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const make = (tag, attrs, parent) => {
+    const n = document.createElementNS(ns, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    parent.append(n);
+    return n;
+  };
+  const defs = make('defs', {}, $('board'));
+  const blur = make('filter', {id: 'glow', x: '-60%', y: '-60%', width: '220%', height: '220%'}, defs);
+  make('feGaussianBlur', {stdDeviation: 13}, blur);
+  const glows = PLACES.map(([x, y]) => make('rect', {x: x + 30, y, width: 92, height: 92, rx: 14, filter: 'url(#glow)'}, $('board')));
+  PLACES.forEach(([x, y], i) => {
+    const g = make('g', {tabindex: 0, role: 'button', 'aria-label': NAMES[i] + ' キー'}, $('board'));
+    make('rect', {x: x + 30, y, width: 92, height: 92, rx: 12, fill: '#2a2f3b'}, g);
+    const top = make('rect', {x: x + 41, y: y + 6, width: 70, height: 72, rx: 9}, g);
+    const text = make('text', {x: x + 76, y: y + 52, 'text-anchor': 'middle', 'font-size': 30, 'font-weight': 700, fill: '#fff', stroke: '#12151d', 'stroke-width': 3, 'paint-order': 'stroke'}, g);
+    g.onpointerdown = e => { g.setPointerCapture(e.pointerId); held |= 1 << i; };
+    g.onpointerup = g.onpointercancel = () => { held &= ~(1 << i); };
+    g.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); held |= 1 << i; } };
+    g.onkeyup = e => { if (e.key === ' ' || e.key === 'Enter') held &= ~(1 << i); };
+    caps.push({top, text, glow: glows[i]});
+  });
+})();
+function drawLabels() {
+  settings.keys.forEach((k, i) => {
+    const text = USAGES.find(u => u[0] === k.usage)?.[1] ?? '?';
+    caps[i].text.textContent = text;
+    caps[i].text.setAttribute('font-size', text.length > 2 ? 15 : 30);
+  });
+}
+const typing = e => e.target.matches?.('input[type=text],select');
+// Follow the letters, so that both the real MKO and any keyboard work.
+const keyIndex = e => settings.keys.findIndex(k => USAGES.find(u => u[0] === k.usage)?.[1].toLowerCase() === e.key.toLowerCase());
+addEventListener('keydown', e => { const i = keyIndex(e); if (i >= 0 && !typing(e) && !e.ctrlKey && !e.metaKey && e.key.length === 1) held |= 1 << i; });
+addEventListener('keyup', e => { const i = keyIndex(e); if (i >= 0) held &= ~(1 << i); });
+addEventListener('blur', () => { held = 0; });
+// LEDs look much brighter than the same numbers on a screen.
+const seen = v => Math.round(255 * Math.pow(v / LIMIT, 0.45));
+function frame() {
+  lights.max = settings.maxBrightness;
+  lights.nextKind = settings.party;
+  lights.update(settings.kind, settings.looks[settings.kind], held, clock());
+  lights.out.forEach((c, i) => {
+    const [r, g, b] = c.map(seen);
+    caps[i].glow.setAttribute('fill', `rgb(${r},${g},${b})`);
+    caps[i].top.setAttribute('fill', `rgb(${58 + r * .77 | 0},${64 + g * .75 | 0},${78 + b * .69 | 0})`);
+  });
+  requestAnimationFrame(frame);
+}
+addEventListener('beforeunload', e => { if (dirty && device) e.preventDefault(); });
+showAll();
+frame();
+</script>
+</body>
+</html>
