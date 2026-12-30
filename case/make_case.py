@@ -1,24 +1,29 @@
 #!/usr/bin/env python3
 """momoko MKO keyboard - under-board case (SolidCraft, sketch-based).
 
-Edit PARAMS below, re-run:  python3 make_case.py
-Then build with SolidCraft CLI:
-  solidcraft-cli run case.json --save mko-case.sc --out mko-case.stl
-  solidcraft-cli run assembly.json --save mko-case-assembly.sc
+Edit PARAMS below, re-run:  python3 make_case.py [rev5|rev4b]
+Then build with SolidCraft CLI (rev4b: the same without "-rev5"):
+  solidcraft-cli run case-rev5.json --save mko-case-rev5.sc --out mko-case-rev5.stl
+  solidcraft-cli run assembly-rev5.json --save mko-case-assembly-rev5.sc
+
+The two board revisions need different cases: rev 5 moved the K-O
+screw hole and has larger capacitors (C2 reaches over the M-K boss).
 
 Coordinate system: origin at the board outline's south-west bounding
 corner, X east, Y north (USB end at +Y), Z=0 at the case bottom.
 Board underside sits at Z = floor_t + cavity_depth, board top 1.6mm
 above that, case rim rim_above above the underside plane.
 
-Board data read from ../momoko-mko.kicad_pcb (rev4b, KiCad coords,
-Y down) and ../README.md:
+Board data read from ../momoko-mko.kicad_pcb (KiCad coords, Y down)
+and ../README.md; the outline and keys are the same in both revisions:
   outline (KiCad): (13.975,71.025) (36.025,71.025) (36.025,51.975)
     (45.55,51.975) (45.55,32.925) (59.838,32.925) (59.838,10.875)
     (37.788,10.875) (37.788,29.925) (23.5,29.925) (23.5,48.975)
     (13.975,48.975)  -> 45.863 x 60.15mm staircase, 1.6mm thick
   keys (KiCad): M (25,60) K (34.525,40.95) O (48.813,21.9)
-  M2 holes phi2.2 NPTH (KiCad): (29.7625,50.475) (42.65,33.28)
+  M2 holes phi2.2 NPTH (KiCad): M-K (29.7625,50.475),
+    K-O (43.54,34.40) on rev5, (42.65,33.28) on rev4b
+  C2 (rev5, 1206): nearest pad edge at case y=22.77, x 14.75..16.55
   XIAO (KiCad centre (48.813,21.375), 17.8 x 21mm, USB end flush
     with board top edge): case coords x 25.938..43.738,
     y 39.15..60.15, USB-C centre x 34.838.
@@ -40,6 +45,9 @@ Case structure (one named sketch + one feature per unit):
                                (y=39.15; the phi2.2 hole edge itself
                                stops 0.3mm short, a phi5 boss would
                                not)
+  BossC2TrimProfile -> BossC2Trim  (rev5) flats the top 2.5mm of the
+                               M-K boss at y=22.4, clear of C2's pad
+                               and solder
   ScrewHolePts  -> PilotHoles  2x phi1.6 pilot holes for M2
                                self-tapping screws from above
   StrapHoleProfile -> StrapHole  phi4.2 through the ear (vertical)
@@ -52,7 +60,12 @@ Case structure (one named sketch + one feature per unit):
                                the keycap skirt at rest
   (fillet)      -> OuterCorners  r2.0 on convex vertical corners
 """
-import json, os
+import json, os, sys
+
+REV = sys.argv[1] if len(sys.argv) > 1 else "rev5"
+if REV not in ("rev5", "rev4b"):
+    sys.exit("usage: make_case.py [rev5|rev4b]")
+SUFFIX = "-rev5" if REV == "rev5" else ""
 
 PARAMS = dict(
     wall=2.6,          # case wall thickness (thickened per user)
@@ -71,6 +84,14 @@ PARAMS = dict(
     corner_r=2.0,
     ear_h=11.0,        # strap ear trimmed to this height (board top +0.2)
 )
+# make_snap_case.py runs this file with "snap": the same case with the
+# wall top level with the board top and no screw holes, for the
+# two-part version.
+SNAP = sys.argv[2:3] == ["snap"]
+if SNAP:
+    PARAMS["rim_above"] = PARAMS["board_t"]
+    PARAMS["ear_h"] = 10.0
+    SUFFIX += "-snap"
 P = PARAMS
 off = P["wall"] + P["clearance"]     # 1.9 outline -> outer
 clr = P["clearance"]
@@ -82,7 +103,8 @@ BOARD = [(0, 0), (22.05, 0), (22.05, 19.05), (31.575, 19.05),
          (31.575, 38.1), (45.863, 38.1), (45.863, 60.15),
          (23.813, 60.15), (23.813, 41.1), (9.525, 41.1),
          (9.525, 22.05), (0, 22.05)]
-HOLES = [(15.7875, 20.55), (28.675, 37.745)]   # M2, case coords
+HOLES = [(15.7875, 20.55),                     # M2, case coords
+         (29.565, 36.625) if REV == "rev5" else (28.675, 37.745)]
 USB_X = 34.838                                  # USB-C centre
 STRAP = (51.2, 54.5)                            # strap hole centre
 
@@ -207,17 +229,24 @@ rect((25.0, 38.85), (32.5, 40.5), 7.5, 1.65)
 extrude("BossTrimProfile", "BossXiaoTrim", "cavity_depth",
         operation="cut")
 
+if REV == "rev5":
+    # C2's pad edge is at y=22.77, inside the phi5 boss (top y=23.05)
+    sketch("BossC2TrimProfile", offset="floor_t + cavity_depth - 2.5")
+    rect((12.5, 22.4), (19.0, 23.5), 6.5, 1.1)
+    extrude("BossC2TrimProfile", "BossC2Trim", 2.5, operation="cut")
+
 # --- 4. M2 pilot holes ---------------------------------------------------
-sketch("ScrewHolePts", offset="floor_t + cavity_depth")
-for i, (hx, hy) in enumerate(HOLES):
-    C("sketch.point", point=[hx, hy])
-    C("sketch.dimension", entities=["origin", f"p{i+1}"],
-      type="horizontal", value=hx)
-    C("sketch.dimension", entities=["origin", f"p{i+1}"],
-      type="vertical", value=hy)
-C("sketch.finish")
-C("solid.hole", sketch="ScrewHolePts", diameter="pilot_d",
-  type="simple", depth=5, targets=["Case"], name="PilotHoles")
+if not SNAP:
+    sketch("ScrewHolePts", offset="floor_t + cavity_depth")
+    for i, (hx, hy) in enumerate(HOLES):
+        C("sketch.point", point=[hx, hy])
+        C("sketch.dimension", entities=["origin", f"p{i+1}"],
+          type="horizontal", value=hx)
+        C("sketch.dimension", entities=["origin", f"p{i+1}"],
+          type="vertical", value=hy)
+    C("sketch.finish")
+    C("solid.hole", sketch="ScrewHolePts", diameter="pilot_d",
+      type="simple", depth=5, targets=["Case"], name="PilotHoles")
 
 # --- 5. strap hole through the ear ---------------------------------------
 sketch("StrapHoleProfile", offset=-1)
@@ -254,7 +283,7 @@ C("solid.fillet", body="Case", radius="corner_r", name="OuterCorners",
 C("appearance.assign", bodies=["Case"], color="#e8e4da")
 
 here = os.path.dirname(os.path.abspath(__file__))
-with open(os.path.join(here, "case.json"), "w") as f:
+with open(os.path.join(here, f"case{SUFFIX}.json"), "w") as f:
     json.dump({"commands": cmds}, f, indent=1)
 
 # --- assembly variant: board / XIAO / switches / keycaps as reference
@@ -286,6 +315,6 @@ for name, (kx, ky) in zip("MKO", [(11.025, 11.025), (20.55, 30.075),
     rbox(f"Keycap{name}_ref", 18.3, 18.3, 9.5,
          (kx - 9.15, ky - 9.15, board_under + P["board_t"] + 11.2),
          "#f2ede2")
-with open(os.path.join(here, "assembly.json"), "w") as f:
+with open(os.path.join(here, f"assembly{SUFFIX}.json"), "w") as f:
     json.dump({"commands": ref}, f, indent=1)
-print("wrote case.json, assembly.json")
+print(f"wrote case{SUFFIX}.json, assembly{SUFFIX}.json")
