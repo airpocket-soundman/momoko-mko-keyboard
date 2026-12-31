@@ -6,7 +6,18 @@
 #include "hal.h"
 #include "settings.h"
 
-void board_begin() { EEPROM.begin(4096); }
+void board_begin() {
+  // Keep the XIAO's own LEDs dark: they light when the pin is low, and a
+  // pin left alone is pulled low.
+  constexpr uint8_t kLeds[] = {PIN_LED_R, PIN_LED_G, PIN_LED_B};
+  for (uint8_t pin : kLeds) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, HIGH);
+  }
+  pinMode(NEOPIXEL_POWER, OUTPUT);
+  digitalWrite(NEOPIXEL_POWER, LOW);
+  EEPROM.begin(4096);
+}
 const char* board_name() { return "XIAO RP2040"; }
 void board_light(bool, uint8_t) {}
 void deep_sleep() {}
