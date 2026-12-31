@@ -14,11 +14,11 @@
 **現在の設計は rev 5。** rev 4b の基板が手元にある場合は
 「[rev 4b の基板を組み立てる](#rev-4b-の基板を組み立てる)」を参照。
 
-基板の外観と回路図（KiCadから出力）:
+基板の外観（KiCadから出力）:
 
-| 基板表（3D） | 基板裏（3D） | 回路図 |
-|---|---|---|
-| ![基板表](docs/img/pcb-3d-top.png) | ![基板裏](docs/img/pcb-3d-bottom.png) | ![回路図](docs/img/schematic.png) |
+| 基板表（3D） | 基板裏（3D） |
+|---|---|
+| ![基板表](docs/img/pcb-3d-top.png) | ![基板裏](docs/img/pcb-3d-bottom.png) |
 
 | 表 | 裏 |
 |---|---|
